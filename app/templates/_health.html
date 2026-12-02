@@ -1,0 +1,4 @@
+<span class="chip {{ 'hot' if h.app_ram_mb > h.max_ram_mb * 0.9 else 'ok' }}"><span class="dot"></span>RAM app <b>{{ h.app_ram_mb }} MB</b> <span>(tope job {{ h.max_ram_mb }} MB)</span></span>
+<span class="chip {{ 'hot' if h.system_ram_used_pct > 92 else '' }}">RAM sistema <b>{{ h.system_ram_used_pct }} %</b></span>
+<span class="chip">CPU <b>{{ h.cpu_pct }} %</b></span>
+<span class="chip {{ 'busy' if h.job else '' }}"><span class="dot"></span>Job: <b>{{ h.job or "ninguno" }}</b></span>

@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Entrenamiento{% endblock %}
+{% block head %}
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+{% endblock %}
+{% block content %}
+  <h1>Entrenamiento</h1>
+
+  <div class="card">
+    dataset <select id="ds">{% for d in datasets %}<option value="{{ d[0] }}">#{{ d[0] }} · {{ d[1] }}</option>{% endfor %}</select>
+    modelo <select id="model"><option value="rf">Random Forest</option><option value="xgb">XGBoost</option><option value="lstm">LSTM</option><option value="lstm_attn">LSTM-Attention</option></select>
+    profundidad <select id="depth"><option>sm_10</option><option>sm_30</option><option>sm_60</option></select>
+    <label><input type="checkbox" id="quick" checked> prueba rápida</label>
+    <button onclick="start()">Entrenar</button> <button onclick="cancelJob()">Cancelar</button>
+    <p id="status">Sin trabajo en curso.</p>
+    <pre id="log" hidden></pre>
+  </div>
+
+  <div class="card" id="res" hidden>
+    <h3>Resultados <span class="badge" id="prov"></span></h3>
+    <div id="meta"></div>
+    <div id="interp"></div>
+    <table id="agg"></table>
+    <div class="meaning">¿Qué significa? Cada celda es la media de los pliegues externos ± DE (IC95 % con t de Student). Una sola observación por pliegue; el error crece con el horizonte.</div>
+    <canvas id="c1"></canvas>
+    <canvas id="c2"></canvas>
+    <canvas id="c3"></canvas>
+    <div class="meaning" id="m2" hidden></div>
+  </div>
+
+  <div class="card"><h3>Corridas</h3><table id="runs"></table></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const el = (t, x) => { const e = document.createElement(t); if (x !== undefined) e.textContent = x; return e; };
+let charts = [];
+async function start() {
+  const body = {dataset_id: +$('ds').value, model: $('model').value, depth: $('depth').value, quick: $('quick').checked};
+  const tune = new URLSearchParams(location.search).get('tune'); if (tune) body.tune_id = tune;  // espacio afinado (Fase 7)
+  const r = await fetch('/train/start', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const j = await r.json();
+  if (!r.ok) { $('status').textContent = 'Error: ' + (typeof j.detail === 'string' ? j.detail : 'datos inválidos'); return; }
+  $('log').hidden = false; $('log').textContent = ''; $('res').hidden = true;
+  const es = new EventSource(`/jobs/${j.job_id}/events`);
+  es.onmessage = e => {
+    $('log').textContent += e.data + '\n'; $('log').scrollTop = 1e9;
+    if (e.data.startsWith('PROGRESS ')) {
+      const p = JSON.parse(e.data.slice(9));
+      if (p.stage === 'trial') $('status').textContent = `Pliegue ${p.fold}: ensayo ${p.trial}/${p.of} · mejor ${p.best ? p.best.toFixed(4) : '–'} · RAM ${p.ram_mb} MB`;
+      if (p.stage === 'fold_done') $('status').textContent = `Pliegue ${p.done}/${p.of} listo (RMSE medio ${p.rmse_mean.toFixed(4)})`;
+      if (p.stage === 'error') $('status').textContent = 'Error: ' + p.msg;
+    }
+  };
+  es.addEventListener('end', e => { es.close(); $('status').textContent += ' · ' + e.data; show(j.run_id); loadRuns(); });
+}
+async function cancelJob() { await fetch('/jobs/cancel/current', {method: 'POST'}); }
+function line(id, labels, sets, title) {
+  const c = new Chart($(id), {type: 'line', data: {labels, datasets: sets}, options: {animation: false, plugins: {title: {display: true, text: title}}}});
+  charts.push(c);
+}
+async function show(runId) {
+  const r = await fetch('/train/runs/' + runId); if (!r.ok) return; const j = await r.json();
+  charts.forEach(c => c.destroy()); charts = [];
+  $('res').hidden = false; $('prov').textContent = 'provenance: ' + j.provenance;
+  $('meta').textContent = `${j.model} · ${j.depth} · pliegues externos efectivos: ${j.outer_folds_effective} · ensayos: ${j.trials} · brecha ${j.gap_outer_h} h (ext.) / ${j.gap_inner_h} h (int.) · ${j.seconds} s · RAM pico ${j.peak_ram_mb} MB`;
+  const ul = el('ul'); j.interpretation.forEach(t => ul.appendChild(el('li', t))); $('interp').replaceChildren(ul);
+  const t = $('agg'); t.replaceChildren();
+  const hd = el('tr'); ['Horizonte', 'RMSE', 'MAE', 'R²', 'PBias (%)'].forEach(h => hd.appendChild(el('th', h))); t.appendChild(hd);
+  const f = (a, d=4) => isNaN(a.mean) ? '–' : `${a.mean.toFixed(d)} ± ${isNaN(a.sd) ? '–' : a.sd.toFixed(d)}`;
+  j.horizons.forEach(h => { const a = j.aggregate[h], tr = el('tr'); tr.appendChild(el('td', 't+' + h + ' h')); [f(a.rmse), f(a.mae), f(a.r2, 3), f(a.pbias, 2)].forEach(x => tr.appendChild(el('td', x))); t.appendChild(tr); });
+  line('c1', j.horizons.map(h => 't+' + h), [{label: 'RMSE medio', data: j.horizons.map(h => j.aggregate[h].rmse.mean)}], 'Error vs. horizonte');
+  if (j.scatter) line('c2', j.scatter.obs.map((_, i) => i), [{label: 'observado', data: j.scatter.obs, pointRadius: 0}, {label: 'predicho', data: j.scatter.pred, pointRadius: 0}], `Observado vs. predicho (t+${j.scatter.h} h, último pliegue)`);
+  const m2 = $('m2'); m2.hidden = false;
+  if (j.attention) { line('c3', j.attention.map((_, i) => i - j.attention.length + 1), [{label: 'atención media', data: j.attention, pointRadius: 0}], 'Atención media por rezago (h)'); m2.textContent = '¿Qué significa? Los picos muestran qué horas pasadas pesan más en el pronóstico (0 = ahora); picos a −24 h indicarían ciclo diario.'; }
+  else if (j.importance.length) { charts.push(new Chart($('c3'), {type: 'bar', data: {labels: j.importance.map(x => x[0]), datasets: [{label: 'importancia', data: j.importance.map(x => x[1])}]}, options: {animation: false, indexAxis: 'y'}})); m2.textContent = '¿Qué significa? Variables que más reducen el error; si domina un rezago de la propia humedad, el modelo es sobre todo persistencia.'; }
+  else if (j.curve) { line('c3', j.curve.map(c => c.epoch), [{label: 'pérdida train', data: j.curve.map(c => c.train_loss)}, {label: 'RMSE val', data: j.curve.map(c => c.val_rmse)}], 'Curvas de aprendizaje'); m2.textContent = '¿Qué significa? Si la validación sube mientras train baja, hay sobreajuste.'; }
+}
+async function loadRuns() {
+  const r = await (await fetch('/train/runs')).json(); const t = $('runs'); t.replaceChildren();
+  r.forEach(x => { const tr = el('tr'); [x.id, x.model, x.status, x.started_at, x.peak_ram_mb ? x.peak_ram_mb + ' MB' : ''].forEach(v => tr.appendChild(el('td', v)));
+    const td = el('td'); if (x.status === 'done') { const b = el('button', 'ver'); b.onclick = () => show(x.id); td.appendChild(b); } tr.appendChild(td); t.appendChild(tr); });
+}
+loadRuns();
+</script>
+{% endblock %}

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Datos{% endblock %}
+{% block content %}
+  <h1>Módulo de datos</h1>
+
+  <div class="card">
+    <h3>Cargar serie (CSV / Parquet)</h3>
+    <p>Columnas requeridas: <code>timestamp, station, sm_10, sm_30, sm_60, T2M, RH2M, WS2M, PRECTOT, SWDOWN</code>
+       (opcionales: <code>ETO, IRRIG_MM</code>). Máx. 50 MB. Los datos de 15 min se promedian a hora.</p>
+    <input type="file" id="f" accept=".csv,.parquet"> <button onclick="up()">Subir</button>
+    <hr>
+    <p class="warn">Datos sintéticos: solo para probar la app. <b>No usar para resultados del artículo.</b></p>
+    <button onclick="synth()">Generar datos sintéticos de prueba</button>
+    <hr>
+    <h4>Descargar NASA POWER (horario, sin humedad del suelo)</h4>
+    lat <input id="lat" size="8" value="-35.0"> lon <input id="lon" size="8" value="-71.2">
+    inicio <input id="s" size="9" value="20240101"> fin <input id="e" size="9" value="20240331">
+    código <input id="st" size="10" value="EST-1"> <button onclick="nasa()">Descargar</button>
+    <pre id="out" hidden></pre>
+  </div>
+
+  <div class="card">
+    <h3>Datasets</h3>
+    <table>
+      <tr><th>ID</th><th>Nombre</th><th>Fuente</th><th>Filas</th><th>Creado</th></tr>
+      {% for d in datasets %}
+      <tr><td><a href="/data/{{ d.id }}">{{ d.id }}</a></td><td>{{ d.name }}</td><td>{{ d.source }}</td><td>{{ d.rows }}</td><td>{{ d.created_at }}</td></tr>
+      {% else %}<tr><td colspan="5">Aún no hay datasets.</td></tr>{% endfor %}
+    </table>
+  </div>
+
+<script>
+const out = document.getElementById('out');
+function show(o) { out.hidden = false; out.textContent = JSON.stringify(o, null, 2); }
+async function call(url, opt) {
+  const r = await fetch(url, opt); const j = await r.json().catch(() => ({}));
+  if (!r.ok) { show({error: j.detail || r.status}); return null; }
+  return j;
+}
+async function up() {
+  const f = document.getElementById('f').files[0]; if (!f) return;
+  const j = await call('/data/upload?name=' + encodeURIComponent(f.name), {method: 'PUT', body: f});
+  if (j) location.href = '/data/' + j.id;
+}
+async function synth() { const j = await call('/data/synthetic', {method: 'POST'}); if (j) location.href = '/data/' + j.id; }
+async function nasa() {
+  const body = {lat: +lat.value, lon: +lon.value, start: s.value, end: e.value, station: st.value};
+  const j = await call('/data/nasa', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  if (j) location.href = '/data/' + j.id;
+}
+</script>
+{% endblock %}

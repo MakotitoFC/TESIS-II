@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Inferencia{% endblock %}
+{% block head %}
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+{% endblock %}
+{% block content %}
+  <h1>Inferencia individual</h1>
+
+  <div class="card">
+    <h3>1. Modelo</h3>
+    <select id="run"></select> <button onclick="prepare()">Preparar para inferencia</button> <span id="pstatus"></span>
+    <p id="runinfo" class="meaning" hidden></p><pre id="plog" hidden></pre>
+  </div>
+
+  <div class="card">
+    <h3>2. Entrada</h3>
+    <p>Últimas ≥169 horas consecutivas (datos de 15 min se promedian por hora; valores fuera de rango físico se tratan como faltantes) (timestamp, humedades, T2M, RH2M, WS2M, PRECTOT, SWDOWN). Pegue JSON o cargue un ejemplo de la partición de prueba.</p>
+    <button onclick="sample()">Cargar ejemplo</button>
+    <textarea id="rows" placeholder='[{"timestamp":"2024-01-01 00:00:00","sm_10":0.25,...}, ...]'></textarea>
+    <p>Suelo (opcional; si falta se usa la metadata o una referencia relativa):
+      θCC <input id="cc" size="5"> θPMP <input id="pm" size="5"> p <input id="pp" size="5"> Zr (m) <input id="zr" size="5">
+      cuota diaria (mm/día) <input id="quota" size="5"> eficiencia <input id="eff" size="5" value="0.9"></p>
+    <button onclick="predict()">Predecir</button> <span id="status"></span>
+  </div>
+
+  <div class="card" id="res" hidden>
+    <h3>Resultado <span class="badge" id="prov"></span> <span class="badge" id="lat"></span></h3>
+    <div id="alerts"></div>
+    <canvas id="c1"></canvas>
+    <div class="meaning">¿Qué significa? Línea: humedad predicha; banda: intervalo conforme (cobertura nominal 90 %, calibrada en validación).</div>
+    <h4>Severidad</h4><div id="sev"></div>
+    <h4>Recomendación</h4><div id="rec"></div>
+    <h4>Explicación</h4><canvas id="c2"></canvas><ul id="expl"></ul>
+  </div>
+<script>
+const $ = id => document.getElementById(id);
+const el = (t, x) => { const e = document.createElement(t); if (x !== undefined) e.textContent = x; return e; };
+const f = (v, d=4) => (v === null || v === undefined || Number.isNaN(v)) ? '–' : Number(v).toFixed(d);
+let charts = [];
+async function loadRuns() {
+  const r = await (await fetch('/infer/runs')).json(); const s = $('run'); s.replaceChildren();
+  r.forEach(x => { const o = el('option', `${x.model} · ${x.depth} · ${x.id}${x.prepared ? ' ✔' : ' (sin preparar)'}`); o.value = x.id; o.dataset.i = JSON.stringify(x); s.appendChild(o); });
+  info();
+}
+function info() {
+  const o = $('run').selectedOptions[0]; if (!o) return; const x = JSON.parse(o.dataset.i); const b = $('runinfo');
+  b.hidden = false;
+  b.textContent = x.prepared ? `Provenance: ${x.provenance}. Cobertura empírica del intervalo en prueba por horizonte: ${x.coverage_test.map(c => (100 * c).toFixed(0) + ' %').join(', ')} (nominal 90 %). Entradas fuera de distribución en prueba: ${(100 * x.ood_rate_test).toFixed(1)} %.` : 'Pulse «Preparar para inferencia» (calibra intervalos y el detector de entradas atípicas).';
+}
+$('run').onchange = info;
+async function prepare() {
+  const r = await fetch('/infer/prepare', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({run_id: $('run').value})});
+  const j = await r.json(); if (!r.ok) { $('pstatus').textContent = 'Error: ' + (j.detail || r.status); return; }
+  $('plog').hidden = false; $('plog').textContent = ''; $('pstatus').textContent = 'Calibrando…';
+  const es = new EventSource(`/jobs/${j.job_id}/events`);
+  es.onmessage = e => { $('plog').textContent += e.data + '\n'; };
+  es.addEventListener('end', e => { es.close(); $('pstatus').textContent = e.data; loadRuns(); });
+}
+async function sample() {
+  const r = await fetch(`/infer/sample?run_id=${$('run').value}`); const j = await r.json();
+  if (!r.ok) { $('status').textContent = 'Error: ' + (j.detail || r.status); return; }
+  $('rows').value = JSON.stringify(j.rows); $('status').textContent = `Ejemplo de la estación ${j.station}: ${j.rows.length} horas.`;
+}
+const num = id => $(id).value === '' ? null : Number($(id).value);
+async function predict() {
+  let rows; try { rows = JSON.parse($('rows').value); } catch { $('status').textContent = 'JSON inválido'; return; }
+  const soil = {theta_cc: num('cc'), theta_pmp: num('pm'), p_depletion: num('pp'), root_depth_m: num('zr')};
+  const body = {run_id: $('run').value, rows, soil: Object.values(soil).some(v => v !== null) ? soil : null, quota_mm: num('quota'), efficiency: num('eff') || 0.9};
+  const r = await fetch('/infer/predict', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const j = await r.json(); if (!r.ok) { $('status').textContent = 'Error: ' + (typeof j.detail === 'string' ? j.detail : 'datos inválidos'); $('res').hidden = true; return; }
+  $('status').textContent = ''; show(j);
+}
+function show(R) {
+  charts.forEach(c => c.destroy()); charts = []; $('res').hidden = false;
+  $('prov').textContent = 'provenance: ' + R.provenance; $('lat').textContent = R.latency_ms + ' ms';
+  const al = $('alerts'); al.replaceChildren();
+  if (R.ood.flag) { const d = el('div', '⚠ ' + R.ood.message); d.className = 'bad'; al.appendChild(d); }
+  R.quality.notes.forEach(n => { const d = el('div', '⚠ ' + n); d.className = 'warn'; al.appendChild(d); });
+  (R.interval.warnings || []).forEach(n => { const d = el('div', '⚠ ' + n); d.className = 'warn'; al.appendChild(d); });
+  if (R.interval.note) { const d = el('div', 'ℹ ' + R.interval.note); d.className = 'warn'; al.appendChild(d); }
+  if (R.quality.imputed.length) { const d = el('div', `Datos faltantes (${R.quality.missing_pct.toFixed(1)} %) interpolados en: ${R.quality.imputed.join(', ')}`); d.className = 'warn'; al.appendChild(d); }
+  const h = R.forecast.map(x => 't+' + x.h);
+  charts.push(new Chart($('c1'), {type: 'line', data: {labels: h, datasets: [
+    {label: 'límite superior', data: R.forecast.map(x => x.hi), borderWidth: 0, pointRadius: 0, fill: '+1', backgroundColor: 'rgba(40,110,220,.15)'},
+    {label: 'límite inferior', data: R.forecast.map(x => x.lo), borderWidth: 0, pointRadius: 0},
+    {label: 'predicción', data: R.forecast.map(x => x.pred), borderColor: '#0072B2', pointRadius: 3}]}, options: {animation: false, plugins: {title: {display: true, text: `Humedad predicha (${R.depth}); actual = ${R.current.theta.toFixed(4)}`}}}}));
+  const S = R.severity, sv = $('sev'); sv.replaceChildren();
+  sv.appendChild(el('p', `Base: ${S.basis}. Ahora: ${S.now.class}` + (S.now.ks !== undefined ? ` (Ks = ${S.now.ks.toFixed(2)}, agotamiento ${(100 * S.now.dr).toFixed(0)} %)` : '') + '.'));
+  const t = el('table'), hd = el('tr'); (S.forecast[0].ks_point !== undefined ? ['Horizonte', 'Ks (puntual)', 'Ks (peor caso)', 'Clase (peor caso)'] : ['Horizonte', 'Límite inferior bajo el umbral']).forEach(x => hd.appendChild(el('th', x))); t.appendChild(hd);
+  S.forecast.forEach(x => { const tr = el('tr'); (x.ks_point !== undefined ? ['t+' + x.h, f(x.ks_point, 2), f(x.ks_worst, 2), x.class_worst] : ['t+' + x.h, x.below ? 'sí' : 'no']).forEach(v => tr.appendChild(el('td', v))); t.appendChild(tr); });
+  sv.appendChild(t);
+  const rc = $('rec'); rc.replaceChildren(el('p', R.recommendation.action)); rc.appendChild(el('div', 'Regla heurística, no es el MPC (no implementado). Úsela como apoyo, no como orden de riego.')).className = 'warn';
+  const c = R.explanation.contributions;
+  charts.push(new Chart($('c2'), {type: 'bar', data: {labels: c.map(x => x.group), datasets: [{label: `Δ predicción a t+${R.explanation.h} h`, data: c.map(x => x.delta)}]}, options: {animation: false, indexAxis: 'y'}}));
+  const ul = $('expl'); ul.replaceChildren(); R.explanation.sentences.forEach(s => ul.appendChild(el('li', s))); ul.appendChild(el('li', R.explanation.note));
+  if (R.explanation.attention) ul.appendChild(el('li', `Atención: ${(100 * R.explanation.attention.mass_last_24h).toFixed(0)} % en las últimas 24 h; rezagos más pesados: ${R.explanation.attention.top_lags.join(', ')} h.`));
+}
+loadRuns();
+</script>
+{% endblock %}

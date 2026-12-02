@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{% block title %}Inicio{% endblock %} · AP-03 Riego de precisión</title>
+  {% set p = request.url.path %}
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="https://unpkg.com/htmx.org@1.9.12" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+{% macro item(href, icon, label, step='') -%}
+  {% set on = (p == '/' if href == '/' else p == href or p.startswith(href + '/')) %}
+  <a href="{{ href }}" class="{{ 'active' if on }}"{% if on %} aria-current="page"{% endif %}><span class="ic">{{ icon }}</span>{{ label }}{% if step %}<span class="step">{{ step }}</span>{% endif %}</a>
+{%- endmacro %}
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand"><div class="logo">💧</div><div><b>AP-03</b><small>Riego de precisión · IA híbrida</small></div></div>
+    <nav class="nav" aria-label="Principal">
+      {{ item('/', '🏠', 'Inicio') }}
+      <div class="nav-group">Datos y modelos</div>
+      {{ item('/data', '🗂️', 'Datos', 'F1') }}
+      {{ item('/train', '🧠', 'Entrenamiento', 'F2') }}
+      {{ item('/eval', '📊', 'Evaluación', 'F3') }}
+      {{ item('/explain', '🔍', 'Explicabilidad', 'F4') }}
+      {{ item('/tune', '🎛️', 'Optuna', 'F7') }}
+      <div class="nav-group">Riego</div>
+      {{ item('/sim', '🌱', 'Simulador FAO-56 · MPC', 'F3b') }}
+      {{ item('/infer', '⚡', 'Inferencia', 'F6') }}
+      <div class="nav-group">Resultados</div>
+      {{ item('/report', '📄', 'Reportes', 'F5') }}
+    </nav>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div style="display:flex;align-items:center;gap:.6rem">
+        <button class="secondary menu-btn" type="button" aria-label="Abrir menú" onclick="document.body.classList.toggle('menu-open')">☰</button>
+        <span class="crumbs">AP-03 / <b>{{ self.title() }}</b></span>
+      </div>
+      <div class="chips" id="res" hx-get="/ui/health" hx-trigger="load, every 5s" hx-swap="innerHTML"></div>
+    </header>
+    <main class="content">
+      {% block content %}{% endblock %}
+    </main>
+    <footer class="foot">Todo KPI declara su procedencia (<b>simulado · retrospectivo · experimental</b>). Un ahorro simulado nunca se presenta como medido. · Solo CPU · RAM acotada.</footer>
+  </div>
+</div>
+<script>
+document.addEventListener('click', e => { if (document.body.classList.contains('menu-open') && !e.target.closest('.sidebar') && !e.target.closest('.menu-btn')) document.body.classList.remove('menu-open'); });
+/* respaldo sin HTMX (p. ej. sin internet): se consulta /ui/health con fetch */
+window.addEventListener('load', () => setTimeout(() => {
+  if (window.htmx) return;
+  const poll = () => fetch('/ui/health').then(r => r.text()).then(h => { document.getElementById('res').innerHTML = h; }).catch(() => {});
+  poll(); setInterval(poll, 5000);
+}, 1500));
+</script>
+</body>
+</html>

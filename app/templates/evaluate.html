@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Evaluación{% endblock %}
+{% block head %}
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+{% endblock %}
+{% block content %}
+  <h1>Evaluación en la partición de prueba</h1>
+  <div class="card">
+    <p>Elija una corrida por modelo (mismo dataset y profundidad). La prueba (15 % final) se usa solo aquí; el umbral de decisión se fija con validación.</p>
+    {% for r in runs %}<label><input type="checkbox" class="rk" value="{{ r[0] }}"> {{ r[1] }} · {{ r[0] }} · {{ r[2] }}</label><br>{% else %}<p>No hay corridas terminadas.</p>{% endfor %}
+    <button onclick="start()">Evaluar</button> <span id="status"></span>
+    <pre id="log" hidden></pre>
+  </div>
+  <div class="card" id="res" hidden>
+    <h3>Resultados <span class="badge" id="prov"></span></h3>
+    <div id="meta"></div><div id="interp"></div>
+    <h4>Métricas por modelo y horizonte (prueba)</h4><table id="mt"></table>
+    <div class="meaning">¿Qué significa? RMSE con IC95 % por bootstrap de bloques (24 h). "persistencia" repite la última humedad: un modelo que no la supera no aporta valor.</div>
+    <canvas id="c1" style="max-height:260px"></canvas>
+    <h4>Decisión de riego (humedad &lt; umbral)</h4>
+    <p id="thr"></p>
+    horizonte <select id="hsel" onchange="drawCls()"></select>
+    <table id="cm"></table>
+    <div class="row"><div><canvas id="roc"></canvas></div><div><canvas id="pr"></canvas></div></div>
+    <div class="meaning">¿Qué significa? La matriz muestra aciertos y errores al decidir regar. Falsos negativos = no regar cuando hacía falta (estrés); falsos positivos = regar de más (pérdida de agua). ROC/PR: más arriba-izquierda / arriba-derecha es mejor.</div>
+    <h4>Pruebas estadísticas</h4><div id="st"></div>
+  </div>
+<script>
+const $ = id => document.getElementById(id);
+const el = (t, x) => { const e = document.createElement(t); if (x !== undefined) e.textContent = x; return e; };
+let R, charts = [];
+const f = (v, d=4) => (v === null || v === undefined || Number.isNaN(v)) ? '–' : Number(v).toFixed(d);
+async function start() {
+  const ids = [...document.querySelectorAll('.rk:checked')].map(x => x.value);
+  const r = await fetch('/eval/start', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({run_ids: ids})});
+  const j = await r.json();
+  if (!r.ok) { $('status').textContent = 'Error: ' + (typeof j.detail === 'string' ? j.detail : 'datos inválidos'); return; }
+  $('log').hidden = false; $('log').textContent = ''; $('status').textContent = 'Evaluando…';
+  const es = new EventSource(`/jobs/${j.job_id}/events`);
+  es.onmessage = e => { $('log').textContent += e.data + '\n'; };
+  es.addEventListener('end', async e => { es.close(); $('status').textContent = e.data; if (e.data === 'done') show(j.eval_id); });
+}
+async function show(id) {
+  const r = await fetch('/eval/runs/' + id); if (!r.ok) return; R = await r.json();
+  charts.forEach(c => c.destroy()); charts = [];
+  $('res').hidden = false; $('prov').textContent = 'provenance: ' + R.provenance;
+  $('meta').textContent = `n prueba = ${R.n_test} · profundidad ${R.depth} · ${R.seconds} s`;
+  const ul = el('ul'); R.interpretation.forEach(t => ul.appendChild(el('li', t))); $('interp').replaceChildren(ul);
+  const t = $('mt'); t.replaceChildren(); const hd = el('tr'); ['Modelo', 'Horizonte', 'RMSE [IC95 %]', 'MAE', 'R²', 'PBias %'].forEach(h => hd.appendChild(el('th', h))); t.appendChild(hd);
+  R.models.forEach(m => R.horizons.forEach(h => { const x = R.metrics[m][h], tr = el('tr');
+    [m, 't+' + h, `${f(x.rmse)} [${f(x.rmse_ci95[0])}, ${f(x.rmse_ci95[1])}]`, f(x.mae), f(x.r2, 3), f(x.pbias, 2)].forEach(v => tr.appendChild(el('td', v))); t.appendChild(tr); }));
+  charts.push(new Chart($('c1'), {type: 'line', data: {labels: R.horizons.map(h => 't+' + h), datasets: R.models.map(m => ({label: m, data: R.horizons.map(h => R.metrics[m][h].rmse)}))}, options: {animation: false, plugins: {title: {display: true, text: 'RMSE vs. horizonte (prueba)'}}}}));
+  const hs = $('hsel'); hs.replaceChildren(); Object.keys(R.classification.by_horizon).forEach(h => { const o = el('option', h); o.value = h; hs.appendChild(o); });
+  $('thr').textContent = `Umbral medio: ${f(R.classification.threshold_mean)} (${R.classification.threshold_source})`;
+  drawCls(); drawStats();
+}
+function drawCls() {
+  const h = $('hsel').value, e = R.classification.by_horizon[h]; if (!e) return;
+  const t = $('cm'); t.replaceChildren(); const hd = el('tr'); ['Modelo', 'TP', 'FP', 'FN', 'TN', 'Precisión', 'Recall', 'F1', 'MCC', 'AUC', 'AP'].forEach(x => hd.appendChild(el('th', x))); t.appendChild(hd);
+  Object.entries(e.models).forEach(([m, d]) => { const tr = el('tr'); [m, d.tp, d.fp, d.fn, d.tn, f(d.precision, 2), f(d.recall, 2), f(d.f1, 2), f(d.mcc, 2), f(d.auc, 3), f(d.ap, 3)].forEach(v => tr.appendChild(el('td', v))); t.appendChild(tr); });
+  charts.filter(c => c.canvas.id === 'roc' || c.canvas.id === 'pr').forEach(c => c.destroy()); charts = charts.filter(c => c.canvas.id === 'c1');
+  if (e.note) { $('thr').textContent += ' · ' + e.note; return; }
+  const mk = (id, xk, yk, ttl, key) => charts.push(new Chart($(id), {type: 'line', data: {datasets: Object.entries(e.models).map(([m, d]) => ({label: m, data: d[key][xk].map((x, i) => ({x, y: d[key][yk][i]})), pointRadius: 0, borderWidth: 1.5}))}, options: {animation: false, parsing: false, scales: {x: {type: 'linear', min: 0, max: 1, title: {display: true, text: xk}}, y: {min: 0, max: 1, title: {display: true, text: yk}}}, plugins: {title: {display: true, text: ttl}}}}));
+  mk('roc', 'fpr', 'tpr', `ROC t+${h} h`, 'roc'); mk('pr', 'recall', 'precision', `Precision-Recall t+${h} h`, 'pr');
+}
+function drawStats() {
+  const box = $('st'); box.replaceChildren();
+  const S = R.stats; S.notes.forEach(n => box.appendChild(el('p', '⚠ ' + n)));
+  const t = el('table'); const hd = el('tr'); ['Horizonte', 'Prueba', 'Comparación', 'Estadístico', 'p'].forEach(x => hd.appendChild(el('th', x))); t.appendChild(hd);
+  R.horizons.forEach(h => {
+    Object.entries(S.dm[h]).forEach(([k, v]) => { const tr = el('tr'); ['t+' + h, 'Diebold-Mariano (HLN)', k, f(v.stat, 2), f(v.p, 3)].forEach(x => tr.appendChild(el('td', x))); t.appendChild(tr); });
+    if (S.friedman[h]) { const v = S.friedman[h], tr = el('tr'); ['t+' + h, 'Friedman', `${v.blocks} bloques`, f(v.chi2, 2), f(v.p, 3)].forEach(x => tr.appendChild(el('td', x))); t.appendChild(tr); }
+    Object.entries(S.wilcoxon_holm[h] || {}).forEach(([k, v]) => { const tr = el('tr'); ['t+' + h, 'Wilcoxon + Holm', k, 'p crudo ' + f(v.p, 3), f(v.p_holm, 3)].forEach(x => tr.appendChild(el('td', x))); t.appendChild(tr); });
+  });
+  box.appendChild(t);
+  box.appendChild(el('div', '¿Qué significa? p < 0.05 indica diferencia de error significativa entre modelos. Diebold-Mariano usa la serie de prueba; Friedman/Wilcoxon usan los pliegues externos (pocos bloques → baja potencia).')).className = 'meaning';
+}
+</script>
+{% endblock %}

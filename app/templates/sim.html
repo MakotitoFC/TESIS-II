@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block title %}Simulador{% endblock %}
+{% block head %}
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+{% endblock %}
+{% block content %}
+  <h1>Simulador FAO-56 y MPC <span class="badge">provenance: simulado</span></h1>
+  <div class="warn">Todo resultado de esta página es <b>simulado</b>: no es ahorro medido. El MPC usa el balance hídrico FAO-56 (con desajuste deliberado); el pronosticador LSTM aún no está integrado en el lazo.</div>
+
+  <div class="card">
+    <h3>1. Perfil de sitio</h3>
+    fuente <select id="src" onchange="srcChange()"><option value="om">Open-Meteo (ERA5-Land)</option><option value="ds">Dataset de la app</option></select>
+    nombre <input id="name" value="Sitio 1" size="12"> lat <input id="lat" size="7" value="-14.1"> lon <input id="lon" size="7" value="-75.7">
+    cultivo <select id="crop"><option>tomate</option><option>maiz</option><option>papa</option><option>pimiento</option></select><br>
+    <span id="omf">inicio del ciclo <input id="start" type="date" value="2024-01-01"> zona horaria <input id="tz" value="America/Lima" size="14"></span>
+    <span id="dsf" hidden>dataset <select id="ds">{% for d in datasets %}<option value="{{ d[0] }}">#{{ d[0] }} · {{ d[1] }}</option>{% endfor %}</select> estación <input id="station" size="10" placeholder="p. ej. SINT-1"></span><br>
+    suelo: <label><input type="checkbox" id="sg"> SoilGrids (0–60 cm)</label> o arena % <input id="sand" size="4"> arcilla % <input id="clay" size="4"> MO % <input id="om" size="4" value="1.5">
+    o CC <input id="cc" size="5"> PMP <input id="pmp" size="5"><br>
+    p (opcional) <input id="p" size="4"> Zr (m, opcional) <input id="zr" size="4"> eficiencia <input id="eff" size="4" value="0.9"> rendimiento potencial (kg/ha, opcional) <input id="ym" size="8">
+    <button onclick="createSite()">Crear sitio</button> <span id="sstatus"></span>
+    <div id="sinfo"></div>
+  </div>
+
+  <div class="card">
+    <h3>2. Simulación</h3>
+    sitio <select id="site"></select><br>
+    escenarios climáticos: <label><input type="checkbox" class="cl" value="normal" checked> normal</label> <label><input type="checkbox" class="cl" value="ola_calor"> ola de calor</label>
+    <label><input type="checkbox" class="cl" value="seco"> seco</label> <label><input type="checkbox" class="cl" value="humedo"> húmedo</label> <label><input type="checkbox" class="cl" value="mas2c"> +2 °C</label><br>
+    cuota (fracción de la cuota base): <label><input type="checkbox" class="qf" value="1.0" checked> 100 %</label> <label><input type="checkbox" class="qf" value="0.8"> 80 %</label> <label><input type="checkbox" class="qf" value="0.6" checked> 60 %</label><br>
+    híbridos con IA (entrenan modelos con la simulación): <label><input type="checkbox" class="hy" value="xgb_ga"> XGBoost + AG (~segundos)</label>
+    <label><input type="checkbox" class="hy" value="mpc_lstm"> MPC + LSTM-Attention (requiere PyTorch; más lento)</label><br>
+    modo MPC <select id="mode"><option value="fast">rápido (demo)</option><option value="light" selected>ligero (pob. 60, 40 gen.)</option><option value="paper">paper (pob. 120, 80 gen.; lento)</option></select>
+    sobre-riego del calendario (supuesto) <input id="calf" size="4" value="1.2"> semilla <input id="seed" size="5" value="42">
+    <button onclick="start()">Simular</button> <button onclick="cancelJob()">Cancelar</button> <span id="status"></span>
+    <pre id="log" hidden></pre>
+  </div>
+
+  <div class="card" id="res" hidden>
+    <h3>3. Resultados <span class="badge" id="prov"></span> <span class="badge" id="st"></span></h3>
+    <div id="caveats"></div>
+    <p id="meta"></p>
+    escenario <select id="scn" onchange="drawScn()"></select>
+    <table id="kpi"></table>
+    <div class="warn"><b>Lectura honesta:</b><ul id="interp"></ul></div>
+    <div id="resumen"></div>
+    <div class="meaning">¿Qué significa? Riego = agua bruta aplicada. Ahorro (+) = menos agua que la estrategia de referencia. La comparación con «calendario» depende del sobre-riego supuesto; la neutral es «ETc 100 %». Rendimiento relativo según Stewart (FAO-33); estrés = horas con Ks &lt; 0,7.</div>
+    <div class="row"><div><canvas id="c_cum"></canvas><div class="meaning">¿Qué significa? Riego acumulado por estrategia a lo largo del ciclo.</div></div>
+      <div><canvas id="c_th"></canvas><div class="meaning">¿Qué significa? Humedad de la zona radicular durante 72 h con los límites CC (capacidad de campo), MAD (umbral de riego) y PMP (marchitez). Debe mantenerse entre MAD y CC.</div></div></div>
+    <div class="row"><div><canvas id="c_bar"></canvas><div class="meaning">¿Qué significa? Agua aplicada y percolación profunda (pérdida) por estrategia.</div></div>
+      <div><canvas id="c_yield"></canvas><div class="meaning">¿Qué significa? Rendimiento relativo (barra) y horas de estrés severo (línea): un ahorro que cae en estrés no es útil.</div></div></div>
+  </div>
+
+  <div class="card"><h3>Corridas</h3><table id="runs"></table></div>
+<script>
+const $ = id => document.getElementById(id);
+const el = (t, x) => { const e = document.createElement(t); if (x !== undefined) e.textContent = x; return e; };
+const f = (v, d=1) => (v === null || v === undefined || Number.isNaN(v)) ? '–' : Number(v).toFixed(d);
+const num = id => $(id).value === '' ? null : Number($(id).value);
+const NAMES = {calendario: 'Calendario', umbral: 'Umbral (hasta CC)', etc100: 'ETc 100 %', mpc: 'MPC (AG)', mpc_lstm: 'MPC + LSTM-Attention', xgb_ga: 'XGBoost + AG'};
+const COL = {calendario: '#999', umbral: '#E69F00', etc100: '#0072B2', mpc: '#D55E00', mpc_lstm: '#CC79A7', xgb_ga: '#009E73'};
+let R = null, charts = {}, timer = null, sid = null;
+const chart = (id, cfg) => { if (charts[id]) charts[id].destroy(); charts[id] = new Chart($(id), cfg); };
+function srcChange() { const om = $('src').value === 'om'; $('omf').hidden = !om; $('dsf').hidden = om; $('sg').disabled = !om; }
+async function createSite() {
+  const soil = {sand: num('sand'), clay: num('clay'), om: num('om') ?? 1.5, cc: num('cc'), pmp: num('pmp')};
+  const base = {name: $('name').value, lat: num('lat'), lon: num('lon'), crop: $('crop').value, soil, p: num('p'), zr: num('zr'), eff: num('eff') || 0.9, ym_kg_ha: num('ym')};
+  const om = $('src').value === 'om';
+  const body = om ? {...base, start: $('start').value, tz: $('tz').value, soilgrids: $('sg').checked} : {...base, dataset_id: +$('ds').value, station: $('station').value};
+  $('sstatus').textContent = 'Creando… (consulta externa, puede tardar)';
+  const r = await fetch(om ? '/sim/site/open_meteo' : '/sim/site/dataset', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const j = await r.json();
+  if (!r.ok) { $('sstatus').textContent = 'Error: ' + (typeof j.detail === 'string' ? j.detail : 'datos inválidos'); return; }
+  $('sstatus').textContent = 'Sitio creado.'; const b = $('sinfo'); b.replaceChildren();
+  b.appendChild(el('p', `${j.name} · ${j.crop} · CC ${f(j.soil.cc, 3)} · PMP ${f(j.soil.pmp, 3)} (${j.soil.source}) · TAW ${j.taw_mm} mm · RAW ${j.raw_mm} mm · clima ${j.climate_summary.dias} d, ETo ${j.climate_summary.eto_mm} mm, lluvia ${j.climate_summary.lluvia_mm} mm`));
+  j.notes.forEach(n => { const d = el('div', '⚠ ' + n); d.className = 'warn'; b.appendChild(d); }); loadSites();
+}
+async function loadSites() {
+  const r = await (await fetch('/sim/sites')).json(); const s = $('site'); s.replaceChildren();
+  r.forEach(x => { const o = el('option', `${x.name} · ${x.crop} · ${x.source}`); o.value = x.site_id; s.appendChild(o); });
+}
+async function start() {
+  const scn = []; document.querySelectorAll('.cl:checked').forEach(c => document.querySelectorAll('.qf:checked').forEach(q => scn.push({climate: c.value, quota_factor: Number(q.value)})));
+  const hybrids = [...document.querySelectorAll('.hy:checked')].map(x => x.value);
+  const body = {site_id: $('site').value, scenarios: scn, hybrids, mpc_mode: $('mode').value, cal_factor: num('calf') || 1.2, seed: num('seed') || 42};
+  const r = await fetch('/sim/start', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); const j = await r.json();
+  if (!r.ok) { $('status').textContent = 'Error: ' + (typeof j.detail === 'string' ? j.detail : 'datos inválidos'); return; }
+  sid = j.sim_id; $('log').hidden = false; $('log').textContent = ''; $('status').textContent = 'En curso…'; $('res').hidden = false;
+  const es = new EventSource(`/jobs/${j.job_id}/events`);
+  es.onmessage = e => { $('log').textContent += e.data + '\n'; $('log').scrollTop = 1e9; };
+  es.addEventListener('end', e => { es.close(); clearInterval(timer); $('status').textContent = e.data; show(sid); loadRuns(); });
+  clearInterval(timer); timer = setInterval(() => show(sid), 3000);
+}
+async function cancelJob() { await fetch('/jobs/cancel/current', {method: 'POST'}); }
+async function show(id) {
+  const r = await fetch('/sim/runs/' + id); if (!r.ok) return; R = await r.json(); sid = id; $('res').hidden = false;
+  $('prov').textContent = 'provenance: ' + R.provenance; $('st').textContent = R.status;
+  $('meta').textContent = `${R.site.name} · ${R.site.crop} · TAW ${R.site.taw_mm} mm · cuota base ${R.quota_base_mm_day} mm/día · MPC: pob. ${R.mpc.pop}, ${R.mpc.gens} gen., replanifica cada ${R.mpc.replan_h} h · ${R.seconds} s`;
+  const cv = $('caveats'); cv.replaceChildren(); R.caveats.forEach(c => { const d = el('div', '⚠ ' + c); d.className = 'warn'; cv.appendChild(d); });
+  const H = R.hybrids || {};
+  if (H.mpc_lstm) { const i = H.mpc_lstm, d = el('div', `LSTM de residuos: ${i.n_trayectorias} trayectorias, ${i.n_train} muestras, ${i.epocas} épocas, ${i.segundos} s. Error del modelo físico a 24 h: ${i.error_tipico_mm.toFixed(2)} mm; el LSTM lo reduce ${i.mejora_pct.toFixed(0)} %.`); d.className = 'meaning'; cv.appendChild(d); }
+  if (H.xgb_ga) { const i = H.xgb_ga, d = el('div', `Sustituto XGBoost: ${i.n_samples} planes aleatorios, ${i.trees} árboles, ${i.segundos} s. R² en validación: θ(24 h) ${i.r2_validacion.theta_24h.toFixed(3)}, déficit ${i.r2_validacion.deficit.toFixed(3)}, percolación ${i.r2_validacion.percolacion.toFixed(3)}.`); d.className = 'meaning'; cv.appendChild(d); }
+  const s = $('scn'), cur = s.value; s.replaceChildren(); R.scenarios.forEach((x, i) => { const o = el('option', x.name); o.value = i; s.appendChild(o); }); if (cur && cur < R.scenarios.length) s.value = cur;
+  drawScn();
+}
+function drawScn() {
+  if (!R || !R.scenarios.length) return; const S = R.scenarios[+$('scn').value || 0], st = S.strategies;
+  const t = $('kpi'); t.replaceChildren(); const hd = el('tr');
+  ['Estrategia', 'Riego bruto (mm)', 'Riego ajustado (mm)', 'Percolación (mm)', 'ETa (mm)', 'Rend. relativo', 'Estrés (h)', 'Eficiencia', 'Costo bombeo (USD/ha)', 'Ahorro ajustado vs calendario %', 'vs ETc 100 %', 'vs umbral %', 'Cálculo (s)'].forEach(x => hd.appendChild(el('th', x))); t.appendChild(hd);
+  (R.strategies || Object.keys(NAMES)).forEach(k => { const x = st[k], tr = el('tr'); if (k === 'mpc') tr.className = 'good';
+    [NAMES[k], f(x.riego_mm), f(x.riego_ajustado_mm), f(x.percolacion_mm), f(x.eta_mm), f(x.rendimiento_relativo, 3), x.horas_estres_severo, f(x.eficiencia_riego, 2), f(x.costo_bombeo_usd_ha, 1), k === 'calendario' ? '—' : f(S.savings_pct.calendario[k]), k === 'etc100' ? '—' : f(S.savings_pct.etc100[k]), k === 'umbral' ? '—' : f(S.savings_pct.umbral[k]), f(x.segundos_calculo)].forEach(v => tr.appendChild(el('td', v))); t.appendChild(tr); });
+  const rs = R.resumen_condiciones, rb = $('resumen'); rb.replaceChildren();
+  if (rs && rs.n >= 2 && rs.filas.length && rs.filas[0].categoria) {
+    const c = rs.conteo; rb.appendChild(el('h4', `Resumen por condición (MPC frente a la referencia comparable, agua ajustada y rendimiento): mejor ${c.mejor} · equivalente ${c.equivalente} · peor ${c.peor} · compromiso ${c.compromiso} de ${rs.n}`));
+    const tb = el('table'), hh = el('tr'); ['Condición', 'Referencia', 'Resultado', 'MPC (mm / rend.)', 'Referencia (mm / rend.)', 'Δ agua %', 'Δ rendimiento'].forEach(x => hh.appendChild(el('th', x))); tb.appendChild(hh);
+    rs.filas.forEach(r => { const tr = el('tr'); [r.escenario, r.referencia, r.categoria, `${f(r.mpc_mm, 0)} / ${f(r.mpc_rend, 3)}`, `${f(r.ref_mm, 0)} / ${f(r.ref_rend, 3)}`, f(r.dif_agua_pct), (r.dif_rend >= 0 ? '+' : '') + f(r.dif_rend, 3)].forEach(v => tr.appendChild(el('td', v))); tb.appendChild(tr); });
+    rb.appendChild(tb); rb.appendChild(el('div', '¿Qué significa? «compromiso» = ahorra agua pero pierde rendimiento: no es un ahorro, es moverse por la misma curva agua-rendimiento. Tolerancias ±0,5 % de agua y ±0,01 de rendimiento.')).className = 'meaning';
+  }
+  const ul = $('interp'); ul.replaceChildren(); (S.interpretation || []).forEach(x => ul.appendChild(el('li', x)));
+  const days = S.daily.mpc.riego.map((_, i) => i + 1), cum = a => a.reduce((o, v) => (o.push((o.at(-1) || 0) + v), o), []);
+  chart('c_cum', {type: 'line', data: {labels: days, datasets: (R.strategies || Object.keys(NAMES)).map(k => ({label: NAMES[k], data: cum(S.daily[k].riego), pointRadius: 0, borderColor: COL[k]}))}, options: {animation: false, scales: {x: {title: {display: true, text: 'día del ciclo'}}, y: {title: {display: true, text: 'riego acumulado (mm)'}}}}});
+  const L = R.limits, h = S.detail72_theta.mpc.map((_, i) => i);
+  chart('c_th', {type: 'line', data: {labels: h, datasets: [...(R.strategies || Object.keys(NAMES)).map(k => ({label: NAMES[k], data: S.detail72_theta[k], pointRadius: 0, borderColor: COL[k]})),
+    {label: 'CC', data: h.map(() => L.cc), pointRadius: 0, borderDash: [5, 4], borderColor: '#000'}, {label: 'MAD', data: h.map(() => L.mad), pointRadius: 0, borderDash: [5, 4], borderColor: '#d9261c'}, {label: 'PMP', data: h.map(() => L.pmp), pointRadius: 0, borderDash: [5, 4], borderColor: '#555'}]}, options: {animation: false, scales: {x: {title: {display: true, text: 'horas (mitad del ciclo)'}}, y: {title: {display: true, text: 'θ (m³/m³)'}}}}});
+  const ks = (R.strategies || Object.keys(NAMES));
+  chart('c_bar', {type: 'bar', data: {labels: ks.map(k => NAMES[k]), datasets: [{label: 'riego (mm)', data: ks.map(k => st[k].riego_mm)}, {label: 'percolación (mm)', data: ks.map(k => st[k].percolacion_mm)}]}, options: {animation: false}});
+  chart('c_yield', {data: {labels: ks.map(k => NAMES[k]), datasets: [{type: 'bar', label: 'rendimiento relativo', data: ks.map(k => st[k].rendimiento_relativo), yAxisID: 'y'}, {type: 'line', label: 'horas de estrés severo', data: ks.map(k => st[k].horas_estres_severo), yAxisID: 'y2', borderColor: '#d9261c'}]},
+    options: {animation: false, scales: {y: {min: 0, max: 1.05, title: {display: true, text: 'rend. relativo'}}, y2: {position: 'right', grid: {drawOnChartArea: false}, title: {display: true, text: 'horas'}}}}});
+}
+async function loadRuns() {
+  const r = await (await fetch('/sim/runs')).json(); const t = $('runs'); t.replaceChildren();
+  r.forEach(x => { const tr = el('tr'); [x.id, x.site, x.crop, x.status, x.scenarios + ' escenarios'].forEach(v => tr.appendChild(el('td', v))); const td = el('td'), b = el('button', 'ver'); b.onclick = () => show(x.id); td.appendChild(b); tr.appendChild(td); t.appendChild(tr); });
+}
+srcChange(); loadSites(); loadRuns();
+</script>
+{% endblock %}

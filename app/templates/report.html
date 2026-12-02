@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Reportes{% endblock %}
+{% block content %}
+  <h1>Reportes</h1>
+  <div class="card">
+    <p>Genera Word (formato Ingeniare), PDF, Excel, figuras a 600 DPI y los valores para completar el manuscrito.</p>
+    <p>Evaluación:
+      <select id="ev">{% for e in evals %}<option value="{{ e.id }}">{{ e.id }} · {{ e.models }} · {{ e.depth }} · {{ e.prov }}</option>{% else %}<option value="">(sin evaluaciones)</option>{% endfor %}</select></p>
+    <p>Explicabilidad (opcional):<br>
+      {% for x in exps %}<label><input type="checkbox" class="ex" value="{{ x.id }}"> {{ x.model }} · {{ x.depth }} · {{ x.id }}</label><br>{% else %}(sin resultados){% endfor %}</p>
+    <p>Simulaciones del riego (opcional; sin evaluación se genera un informe solo de simulación):<br>
+      {% for s in sims %}<label><input type="checkbox" class="sm" value="{{ s.id }}"> {{ s.site }} · {{ s.crop }} · {{ s.n }} escenarios · {{ s.strategies }} · {{ s.id }}</label><br>{% else %}(sin simulaciones terminadas){% endfor %}</p>
+    <p>Formatos: <label><input type="checkbox" class="fm" value="docx" checked> Word</label>
+      <label><input type="checkbox" class="fm" value="pdf" checked> PDF</label>
+      <label><input type="checkbox" class="fm" value="xlsx" checked> Excel</label></p>
+    <button onclick="start()">Generar informe</button> <span id="status"></span>
+    <pre id="log" hidden></pre>
+  </div>
+  <div class="card" id="out" hidden><h3>Archivos <span class="badge" id="prov"></span></h3><ul id="files"></ul></div>
+<script>
+const $ = id => document.getElementById(id);
+async function start() {
+  const body = {eval_id: $('ev').value || null, sim_ids: [...document.querySelectorAll('.sm:checked')].map(x => x.value), explain_ids: [...document.querySelectorAll('.ex:checked')].map(x => x.value), formats: [...document.querySelectorAll('.fm:checked')].map(x => x.value)};
+  const r = await fetch('/report/start', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const j = await r.json();
+  if (!r.ok) { $('status').textContent = 'Error: ' + (typeof j.detail === 'string' ? j.detail : 'datos inválidos'); return; }
+  $('log').hidden = false; $('log').textContent = ''; $('status').textContent = 'Generando…';
+  const es = new EventSource(`/jobs/${j.job_id}/events`);
+  es.onmessage = e => { $('log').textContent += e.data + '\n'; };
+  es.addEventListener('end', async e => { es.close(); $('status').textContent = e.data; if (e.data === 'done') list(j.report_id); });
+}
+async function list(rid) {
+  const m = await (await fetch('/report/runs/' + rid)).json();
+  $('out').hidden = false; $('prov').textContent = 'provenance: ' + m.provenance;
+  const ul = $('files'); ul.replaceChildren();
+  m.files.forEach(f => { const li = document.createElement('li'), a = document.createElement('a'); a.href = `/report/file/${rid}/${f}`; a.textContent = f; li.appendChild(a); ul.appendChild(li); });
+}
+</script>
+{% endblock %}

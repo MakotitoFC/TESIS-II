@@ -1,0 +1,35 @@
+# Secretos: nunca versionar
+*.key
+*.pem
+.env
+.env.*
+kaggle.json
+secrets/
+frontend/.env
+frontend/.env.*
+!.env.example
+!frontend/.env.example
+
+# Python & caches
+*.egg-info/
+*.pyc
+*.sqlite
+.pytest_cache/
+.venv/
+__pycache__/
+build/
+dist/
+venv/
+
+# Frontend React (dependencias y build)
+frontend/node_modules/
+frontend/dist/
+
+# Datos y resultados pesados (el dataset de muestra en datasets/ SI se versiona)
+data/interim/*
+data/processed/*
+data/raw/*
+reports/*
+runs/*
+!datasets/**
+!**/.gitkeep

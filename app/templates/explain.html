@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Explicabilidad{% endblock %}
+{% block head %}
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+{% endblock %}
+{% block content %}
+  <h1>Explicabilidad</h1>
+  <div class="card">
+    <p>Se calcula sobre la partición de prueba. Elija una corrida entrenada.</p>
+    <select id="run">{% for r in runs %}<option value="{{ r[0] }}">{{ r[1] }} · {{ r[0] }} · {{ r[2] }}</option>{% else %}<option value="">(sin corridas)</option>{% endfor %}</select>
+    <button onclick="start()">Explicar</button> <span id="status"></span><pre id="log" hidden></pre>
+  </div>
+  <div class="card" id="res" hidden>
+    <h3>Resultados <span class="badge" id="prov"></span></h3>
+    <div id="meta"></div><div id="interp"></div>
+    <div class="limits" id="limits"></div>
+
+    <h4>Importancia por permutación</h4><canvas id="c1"></canvas>
+    <div class="meaning">¿Qué significa? Cuánto sube el RMSE (m³/m³) al desordenar una variable: más alto = el modelo depende más de ella. Mide dependencia, no causalidad.</div>
+
+    <h4>Fidelidad: curvas de borrado</h4><canvas id="c2"></canvas>
+    <div class="meaning">¿Qué significa? Se reemplazan variables por su media (método distinto al del ranking). Si al quitar primero las "más importantes" el error sube más rápido que al quitar las menos importantes, el ranking es fiable. Como el modelo predice el cambio respecto a hoy, la importancia es lo que aporta cada variable sobre la persistencia.</div>
+    <p id="agree"></p>
+
+    <div id="attbox" hidden>
+      <h4>Atención por rezago</h4><canvas id="c3"></canvas>
+      <div class="meaning">¿Qué significa? Peso medio que el modelo da a cada hora pasada (0 = ahora). Picos a −24, −48 h indicarían ciclo diario.</div>
+      <h4>Mapa de atención: hora del día × rezago (bins de 3 h)</h4><div style="overflow:auto"><table class="heat" id="heat"></table></div>
+      <div class="meaning">¿Qué significa? Cada fila es una hora del día de la predicción; oscuro = más atención. Muestra si el modelo mira otras horas según el momento del día.</div>
+    </div>
+
+    <h4>Máscaras de estrés y alerta (estación 1, prueba)</h4><canvas id="c4"></canvas>
+    <p id="thr"></p>
+    <div class="meaning">¿Qué significa? Rojo: humedad observada bajo el umbral de riego (estrés real). Naranja: el modelo predijo estar bajo el umbral (alerta). Rojo sin naranja = estrés no anticipado.</div>
+
+    <h4>Explicación local (muestra de mayor alerta a 24 h)</h4><canvas id="c5"></canvas>
+    <div class="meaning">¿Qué significa? Cambio en la predicción al reemplazar cada variable por su media de entrenamiento. Negativo = esa variable estaba empujando la humedad predicha hacia abajo.</div>
+  </div>
+<script>
+const $ = id => document.getElementById(id);
+const el = (t, x) => { const e = document.createElement(t); if (x !== undefined) e.textContent = x; return e; };
+let charts = [];
+async function start() {
+  const r = await fetch('/explain/start', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({run_id: $('run').value})});
+  const j = await r.json();
+  if (!r.ok) { $('status').textContent = 'Error: ' + (typeof j.detail === 'string' ? j.detail : 'datos inválidos'); return; }
+  $('log').hidden = false; $('log').textContent = ''; $('status').textContent = 'Calculando…';
+  const es = new EventSource(`/jobs/${j.job_id}/events`);
+  es.onmessage = e => { $('log').textContent += e.data + '\n'; };
+  es.addEventListener('end', e => { es.close(); $('status').textContent = e.data; if (e.data === 'done') show(j.explain_id); });
+}
+const mk = (id, cfg) => charts.push(new Chart($(id), cfg));
+async function show(id) {
+  const r = await fetch('/explain/runs/' + id); if (!r.ok) return; const R = await r.json();
+  charts.forEach(c => c.destroy()); charts = [];
+  $('res').hidden = false; $('prov').textContent = 'provenance: ' + R.provenance;
+  $('meta').textContent = `${R.model} · ${R.depth} · n prueba = ${R.n_test} · RMSE base ${R.base_rmse.toFixed(4)} · ${R.seconds} s`;
+  const ul = el('ul'); R.interpretation.forEach(t => ul.appendChild(el('li', t))); $('interp').replaceChildren(ul);
+  const lu = el('ul'); R.limits.forEach(t => lu.appendChild(el('li', t))); $('limits').replaceChildren(el('b', 'Límites: '), lu);
+  mk('c1', {type: 'bar', data: {labels: R.importance.map(x => x.group), datasets: [{label: 'Δ RMSE', data: R.importance.map(x => x.importance)}]}, options: {animation: false, indexAxis: 'y'}});
+  const d = R.deletion;
+  mk('c2', {type: 'line', data: {labels: d.most_important_first.map(c => c.k), datasets: [
+    {label: 'más importantes primero', data: d.most_important_first.map(c => c.rmse)}, {label: 'menos importantes primero', data: d.least_important_first.map(c => c.rmse)}]},
+    options: {animation: false, scales: {x: {title: {display: true, text: 'grupos permutados (k)'}}}}});
+  $('agree').textContent = (R.agreement && R.agreement.spearman !== null) ? `Acuerdo con la ganancia interna del árbol (Spearman): ${R.agreement.spearman.toFixed(2)}` : '';
+  $('attbox').hidden = !R.attention;
+  if (R.attention) {
+    const a = R.attention;
+    mk('c3', {type: 'line', data: {labels: a.lags, datasets: [{label: 'atención media', data: a.mean, pointRadius: 0}]}, options: {animation: false}});
+    const t = $('heat'); t.replaceChildren(); const mx = Math.max(...a.heat.flat());
+    a.heat.forEach((row, h) => { const tr = el('tr'); tr.appendChild(el('th', h + ' h')); row.forEach(v => { const td = el('td'); td.style.background = `rgba(30,60,160,${mx ? v / mx : 0})`; tr.appendChild(td); }); t.appendChild(tr); });
+  }
+  const m = R.masks;
+  const lab = m.t_target_h.map(x => Math.round(x));
+  mk('c4', {type: 'line', data: {labels: lab, datasets: [
+    {label: 'observada', data: m.obs, pointRadius: 0, borderWidth: 1, borderColor: '#888'},
+    {label: `predicha t+${m.h} h`, data: m.pred, pointRadius: 0, borderWidth: 1, borderColor: '#2a6fdb'},
+    {label: 'umbral de riego', data: m.thr, pointRadius: 0, borderDash: [4, 4], borderColor: '#000'},
+    {label: 'estrés observado', data: m.obs.map((v, i) => m.stress[i] ? v : null), pointRadius: 2, showLine: false, borderColor: '#d9261c', backgroundColor: '#d9261c'},
+    {label: 'alerta predicha', data: m.pred.map((v, i) => m.alert[i] ? v : null), pointRadius: 2, showLine: false, borderColor: '#f08a00', backgroundColor: '#f08a00'}]}, options: {animation: false}});
+  $('thr').textContent = 'Umbral: ' + m.threshold_source;
+  mk('c5', {type: 'bar', data: {labels: R.local.map(x => x.group), datasets: [{label: 'Δ predicción (m³/m³)', data: R.local.map(x => x.delta_pred)}]}, options: {animation: false, indexAxis: 'y'}});
+}
+</script>
+{% endblock %}

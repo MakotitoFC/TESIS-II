@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Dataset {{ ds.id }}{% endblock %}
+{% block head %}
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+{% endblock %}
+{% block content %}
+  <p class="crumb"><a href="/data">← Datasets</a></p>
+  <h1>{{ ds.name }} <small>(#{{ ds.id }})</small></h1>
+  <p>Fuente: {{ ds.source }} · Licencia: {{ ds.license }} · Filas: {{ ds.rows }} · SHA-256: <code>{{ ds.sha256[:16] }}…</code></p>
+
+  <div class="card">
+    <h3>Editor de metadata por estación</h3>
+    <table id="meta">
+      <tr><th>Estación</th><th>Lat</th><th>Lon</th><th>Cultivo</th><th>Suelo</th><th>Z raíz (m)</th><th>θCC</th><th>θPMP</th><th>p</th><th>Fenología</th><th>Provenance</th><th></th></tr>
+      {% for s in stations %}
+      <tr data-code="{{ s.code }}">
+        <td>{{ s.code }}</td>
+        <td><input name="lat" size="6" value="{{ s.lat if s.lat is not none else '' }}"></td>
+        <td><input name="lon" size="6" value="{{ s.lon if s.lon is not none else '' }}"></td>
+        <td><input name="crop" value="{{ s.crop or '' }}"></td>
+        <td><input name="soil" value="{{ s.soil or '' }}"></td>
+        <td><input name="root_depth_m" size="4" value="{{ s.root_depth_m if s.root_depth_m is not none else '' }}"></td>
+        <td><input name="theta_cc" size="4" value="{{ s.theta_cc if s.theta_cc is not none else '' }}"></td>
+        <td><input name="theta_pmp" size="4" value="{{ s.theta_pmp if s.theta_pmp is not none else '' }}"></td>
+        <td><input name="p_depletion" size="4" value="{{ s.p_depletion if s.p_depletion is not none else '' }}"></td>
+        <td><input name="phenology" value="{{ s.phenology }}"></td>
+        <td><select name="provenance">{% for p in provenance %}<option {{ 'selected' if p == s.provenance }}>{{ p }}</option>{% endfor %}</select></td>
+        <td><button onclick="saveMeta(this)">Guardar</button></td>
+      </tr>
+      {% endfor %}
+    </table>
+    <div id="metaMsg"></div>
+  </div>
+
+  <div class="card">
+    <h3>Validación de grupos y fuga de datos</h3>
+    <button onclick="validate()">Validar</button> <button onclick="cleaning()">Ver bitácora de limpieza</button>
+    <div id="val"></div>
+  </div>
+
+  <div class="card">
+    <h3>Serie temporal</h3>
+    estación <select id="st">{% for s in stations %}<option>{{ s.code }}</option>{% endfor %}</select>
+    variable <select id="var"></select>
+    <button onclick="plotSeries()">Graficar</button> <button onclick="plotAcf()">ACF</button> <button onclick="plotHist()">Histograma</button> <button onclick="plotMissing()">Faltantes</button>
+    <canvas id="chart"></canvas>
+    <div class="meaning" id="chartMeaning" hidden></div>
+    <div id="heat"></div>
+  </div>
+
+  <div class="card">
+    <h3>Estadística descriptiva por estación</h3>
+    <button onclick="loadStats()">Calcular</button>
+    <div id="stats"></div>
+    <div class="meaning" id="corrMeaning" hidden></div>
+    <div id="corr"></div>
+  </div>
+
+<script>
+const DS = {{ ds.id }};
+const VARS = ['sm_10','sm_30','sm_60','T2M','RH2M','WS2M','PRECTOT','SWDOWN'];
+const sel = document.getElementById('var');
+VARS.forEach(v => { const o = document.createElement('option'); o.textContent = v; sel.appendChild(o); });
+const $ = id => document.getElementById(id);
+function el(tag, text, attrs) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; Object.assign(e, attrs||{}); return e; }
+async function get(url) { const r = await fetch(url); const j = await r.json().catch(()=>({})); if (!r.ok) throw new Error(j.detail || r.status); return j; }
+let chart;
+function draw(cfg, meaning) {
+  if (chart) chart.destroy();
+  chart = new Chart($('chart'), cfg);
+  $('heat').replaceChildren();
+  const m = $('chartMeaning'); m.hidden = !meaning; m.textContent = meaning ? '¿Qué significa? ' + meaning : '';
+}
+const q = () => `station=${encodeURIComponent($('st').value)}&var=${encodeURIComponent($('var').value)}`;
+async function plotSeries() {
+  const j = await get(`/data/${DS}/series?${q()}`);
+  draw({type:'line', data:{labels:j.x.map(t=>new Date(t).toISOString().slice(0,16).replace('T',' ')), datasets:[{label:$('var').value, data:j.y, pointRadius:0, borderWidth:1}]},
+        options:{animation:false, scales:{x:{ticks:{maxTicksLimit:8}}}}},
+       `Se muestran ${j.y.length} de ${j.n_original} puntos (reducción LTTB, conserva picos). Buscar ciclos diurnos, tendencias y tramos planos (posible sensor atascado).`);
+}
+async function plotAcf() {
+  const j = await get(`/data/${DS}/acf?${q()}`);
+  draw({type:'bar', data:{labels:j.lags, datasets:[{label:'ACF', data:j.acf}]}, options:{animation:false}}, j.text);
+}
+async function plotHist() {
+  const j = await get(`/data/${DS}/hist?var=${encodeURIComponent($('var').value)}`);
+  draw({type:'bar', data:{labels:j.edges.slice(0,-1), datasets:[{label:'frecuencia', data:j.counts}]}, options:{animation:false}},
+       'Forma de la distribución: colas largas o picos en el límite sugieren valores atípicos o saturación del sensor.');
+}
+async function plotMissing() {
+  const j = await get(`/data/${DS}/missing?station=${encodeURIComponent($('st').value)}`);
+  if (chart) { chart.destroy(); chart = null; }
+  const t = el('table'); t.className = 'heat';
+  const hd = el('tr'); hd.appendChild(el('th','día')); j.cols.forEach(c => hd.appendChild(el('th', c))); t.appendChild(hd);
+  j.days.forEach((d,i) => { const tr = el('tr'); tr.appendChild(el('td', d));
+    j.pct[i].forEach(v => { const td = el('td', v.toFixed(0)); td.style.background = `rgba(220,60,40,${Math.min(v/100,1)})`; tr.appendChild(td); }); t.appendChild(tr); });
+  $('heat').replaceChildren(t);
+  const m = $('chartMeaning'); m.hidden = false; m.textContent = '¿Qué significa? % de datos faltantes por día y variable. Franjas rojas continuas indican fallas de sensor; conviene excluirlas o imputar solo huecos ≤ 3 h.';
+}
+async function saveMeta(btn) {
+  const tr = btn.closest('tr'); const o = {code: tr.dataset.code};
+  tr.querySelectorAll('input,select').forEach(i => { o[i.name] = i.value === '' ? null : (['crop','soil','phenology','provenance'].includes(i.name) ? i.value : Number(i.value)); });
+  const r = await fetch(`/data/${DS}/meta`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(o)});
+  const j = await r.json().catch(()=>({}));
+  $('metaMsg').textContent = r.ok ? 'Guardado.' : 'Error: ' + (typeof j.detail === 'string' ? j.detail : 'datos inválidos');
+}
+async function validate() {
+  const j = await get(`/data/${DS}/validate`); const box = $('val'); box.replaceChildren();
+  const warns = j.checks.filter(c => c.level === 'warn').length;
+  box.appendChild(el('p', (j.ok ? 'Sin errores bloqueantes.' : 'Hay errores que corregir antes de entrenar.') + (warns ? ` ${warns} aviso(s) a documentar.` : ''), {className: j.ok ? 'ok' : 'bad'}));
+  const t = el('table'); j.checks.forEach(c => { const tr = el('tr'); tr.appendChild(el('td', c.level === 'ok' ? '✔' : (c.level === 'warn' ? '⚠' : '✘'), {className: c.level === 'ok' ? 'ok' : (c.level === 'warn' ? '' : 'bad')})); tr.appendChild(el('td', c.check)); tr.appendChild(el('td', c.detail)); t.appendChild(tr); });
+  box.appendChild(t);
+  box.appendChild(el('h4', 'Particiones cronológicas con brecha (por estación)'));
+  box.appendChild(el('pre', JSON.stringify(j.split, null, 2)));
+}
+async function cleaning() { const j = await get(`/data/${DS}/cleaning`); const box = $('val'); box.replaceChildren(el('pre', JSON.stringify(j, null, 2))); }
+async function loadStats() {
+  const j = await get(`/data/${DS}/stats`);
+  const t = el('table'); const hd = el('tr'); ['Estación','Var','n','Media','DE','Mediana','IQR','Asim.','Curt.','% falt.','¿Qué significa?'].forEach(h => hd.appendChild(el('th', h))); t.appendChild(hd);
+  j.describe.forEach(r => { const tr = el('tr'); [r.group, r.var, r.n, r.mean, r.std, r.median, r.iqr, r.skew, r.kurt, r.missing_pct, r.interpretation]
+    .forEach(v => tr.appendChild(el('td', typeof v === 'number' && !Number.isInteger(v) ? v.toFixed(3) : v))); t.appendChild(tr); });
+  $('stats').replaceChildren(t);
+  const m = $('corrMeaning'); m.hidden = false; m.textContent = '¿Qué significa? ' + j.corr.text;
+  const c = el('table'); c.className = 'heat'; const h2 = el('tr'); h2.appendChild(el('th','')); j.corr.cols.forEach(x => h2.appendChild(el('th', x))); c.appendChild(h2);
+  j.corr.matrix.forEach((row,i) => { const tr = el('tr'); tr.appendChild(el('th', j.corr.cols[i]));
+    row.forEach(v => { const td = el('td', v === null ? '' : v.toFixed(2)); if (v !== null) td.style.background = v >= 0 ? `rgba(40,110,220,${Math.abs(v)})` : `rgba(220,60,40,${Math.abs(v)})`; tr.appendChild(td); }); c.appendChild(tr); });
+  $('corr').replaceChildren(c);
+}
+</script>
+{% endblock %}

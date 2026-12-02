@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}Optuna{% endblock %}
+{% block head %}
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+{% endblock %}
+{% block content %}
+  <h1>Optimización de hiperparámetros (Optuna)</h1>
+
+  <div class="card">
+    <h3>1. Configuración</h3>
+    dataset <select id="ds">{% for d in datasets %}<option value="{{ d[0] }}">#{{ d[0] }} · {{ d[1] }}</option>{% endfor %}</select>
+    modelo <select id="model" onchange="loadSpace()"><option value="rf">Random Forest</option><option value="xgb">XGBoost</option><option value="lstm">LSTM</option><option value="lstm_attn">LSTM-Attention</option></select>
+    profundidad <select id="depth"><option>sm_10</option><option>sm_30</option><option>sm_60</option></select>
+    <label><input type="checkbox" id="quick" checked onchange="loadSpace()"> prueba rápida</label><br>
+    ensayos <input id="trials" size="3" placeholder="auto"> tiempo máx. (s) <input id="timeout" size="5" value="900">
+    sampler <select id="sampler"><option value="tpe">TPE</option><option value="random">Aleatorio</option></select>
+    pruner <select id="pruner"><option value="median">Mediana</option><option value="hyperband">Hyperband</option></select>
+    métrica <select id="metric"><option value="rmse_24">RMSE a 24 h</option><option value="rmse_mean">RMSE medio de horizontes</option></select>
+    semilla <input id="seed" size="5" value="42">
+    <h4>Espacio de búsqueda (límites duros para proteger la RAM)</h4>
+    <table id="space"></table>
+    <div class="warn">La búsqueda usa solo la CV interna del tramo de desarrollo (≥ 2 pliegues walk-forward, purga 72 h). No toca la validación, la prueba ni los pliegues externos. Un solo estudio a la vez; sin pausa (use «Cancelar»; los ensayos hechos se conservan). CMA-ES no está disponible (requiere un paquete extra).</div>
+    <button onclick="start()">Iniciar estudio</button> <button onclick="cancelJob()">Cancelar</button> <span id="status"></span>
+    <pre id="log" hidden></pre>
+  </div>
+
+  <div class="card" id="res" hidden>
+    <h3>2. Monitoreo <span class="badge" id="prov"></span> <span class="badge" id="st"></span></h3>
+    <p id="meta"></p>
+    <table id="trials"></table>
+    <div class="meaning">¿Qué significa? Cada fila es un ensayo: valor = media del RMSE en los pliegues internos. «PRUNED» = descartado a mitad de camino por no prometer; ahorra cómputo.</div>
+
+    <h3>3. Visualización</h3>
+    <div class="row"><div><canvas id="c_hist"></canvas><div class="meaning">¿Qué significa? Puntos: valor de cada ensayo; línea: mejor valor hasta ese momento. Si ya no baja, más ensayos aportan poco.</div></div>
+      <div><canvas id="c_imp"></canvas><div class="meaning" id="m_imp">¿Qué significa? Importancia fANOVA: qué hiperparámetro explica más la variación del error (necesita ≥ 3 ensayos completos).</div></div></div>
+    <h4>Coordenadas paralelas</h4><canvas id="c_par" width="1000" height="280" style="width:100%"></canvas>
+    <div class="meaning">¿Qué significa? Cada línea es un ensayo que recorre los hiperparámetros; azul = mejor valor, rojo = peor. Haces azules concentrados en una zona indican valores recomendables.</div>
+    <div class="row"><div>parámetro <select id="slice" onchange="drawSlice()"></select><canvas id="c_slice"></canvas>
+      <div class="meaning">¿Qué significa? Valor del objetivo según un solo hiperparámetro (slice plot). Una nube plana = ese parámetro importa poco.</div></div>
+      <div>ejes <select id="pa" onchange="draw2d()"></select> × <select id="pb" onchange="draw2d()"></select><canvas id="c_2d"></canvas>
+      <div class="meaning">¿Qué significa? Aproximación del contorno 2D: cada punto es un ensayo coloreado por su valor (azul = mejor). Muestra interacciones entre dos parámetros.</div></div></div>
+    <h4>Frente de Pareto: error frente a tiempo</h4><canvas id="c_par2"></canvas>
+    <div class="meaning">¿Qué significa? Los puntos del frente (rojos) no pueden mejorarse en error sin costar más tiempo: sirven para elegir un modelo más barato con poco error extra.</div>
+
+    <h3>4. Aplicar</h3>
+    <button onclick="applyBest()">Aplicar espacio afinado a la Fase 2</button> <span id="applymsg"></span>
+    <div class="warn" id="applynote" hidden></div>
+  </div>
+
+  <div class="card"><h3>Estudios</h3><table id="runs"></table></div>
+<script>
+const $ = id => document.getElementById(id);
+const el = (t, x) => { const e = document.createElement(t); if (x !== undefined) e.textContent = x; return e; };
+const f = (v, d=4) => (v === null || v === undefined || Number.isNaN(v)) ? '–' : Number(v).toFixed(d);
+let R = null, charts = {}, timer = null, tid = null, spaceInfo = null;
+function chart(id, cfg) { if (charts[id]) charts[id].destroy(); charts[id] = new Chart($(id), cfg); }
+
+async function loadSpace() {
+  const j = await (await fetch(`/tune/space?model=${$('model').value}&quick=${$('quick').checked}`)).json(); spaceInfo = j;
+  const t = $('space'); t.replaceChildren(); const hd = el('tr'); ['Parámetro', 'Tipo', 'Mín.', 'Máx.', 'Log', 'Opciones', 'Límite duro'].forEach(x => hd.appendChild(el('th', x))); t.appendChild(hd);
+  Object.entries(j.space).forEach(([n, s]) => { const tr = el('tr'); tr.dataset.n = n; tr.dataset.t = s.type; tr.appendChild(el('td', n)); tr.appendChild(el('td', s.type));
+    if (s.type === 'cat') { for (let i = 0; i < 3; i++) tr.appendChild(el('td', '')); const td = el('td'); const i = el('input'); i.value = s.choices.join(','); i.size = 14; i.className = 'ch'; td.appendChild(i); tr.appendChild(td); tr.appendChild(el('td', 'permitidos: ' + (j.choices[n] || []).join(', '))); }
+    else { ['low', 'high'].forEach(k => { const td = el('td'), i = el('input'); i.value = s[k]; i.size = 7; i.className = k; td.appendChild(i); tr.appendChild(td); });
+      const tl = el('td'), c = el('input'); c.type = 'checkbox'; c.checked = !!s.log; c.className = 'lg'; tl.appendChild(c); tr.appendChild(tl); tr.appendChild(el('td', '')); tr.appendChild(el('td', `[${j.caps[n][0]}, ${j.caps[n][1]}]`)); }
+    t.appendChild(tr); });
+}
+function readSpace() {
+  const sp = {};
+  document.querySelectorAll('#space tr[data-n]').forEach(tr => { const n = tr.dataset.n;
+    if (tr.dataset.t === 'cat') sp[n] = {type: 'cat', choices: tr.querySelector('.ch').value.split(',').map(x => x.trim()).filter(Boolean).map(x => isNaN(Number(x)) ? x : Number(x))};
+    else sp[n] = {type: tr.dataset.t, low: Number(tr.querySelector('.low').value), high: Number(tr.querySelector('.high').value), ...(tr.dataset.t === 'float' ? {log: tr.querySelector('.lg').checked} : {})}; });
+  return sp;
+}
+async function start() {
+  const num = id => $(id).value === '' ? null : Number($(id).value);
+  const body = {dataset_id: +$('ds').value, model: $('model').value, depth: $('depth').value, quick: $('quick').checked, trials: num('trials'), timeout_s: num('timeout') || 900,
+    sampler: $('sampler').value, pruner: $('pruner').value, metric: $('metric').value, seed: num('seed') || 42, space: readSpace()};
+  const r = await fetch('/tune/start', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); const j = await r.json();
+  if (!r.ok) { $('status').textContent = 'Error: ' + (typeof j.detail === 'string' ? j.detail : 'datos inválidos'); return; }
+  tid = j.tune_id; $('log').hidden = false; $('log').textContent = ''; $('status').textContent = 'En curso…'; $('res').hidden = false;
+  const es = new EventSource(`/jobs/${j.job_id}/events`);
+  es.onmessage = e => { $('log').textContent += e.data + '\n'; $('log').scrollTop = 1e9; };
+  es.addEventListener('end', e => { es.close(); clearInterval(timer); $('status').textContent = e.data; show(tid); loadRuns(); });
+  clearInterval(timer); timer = setInterval(() => show(tid), 2500); show(tid);
+}
+async function cancelJob() { await fetch('/jobs/cancel/current', {method: 'POST'}); }
+async function show(id) {
+  const r = await fetch('/tune/runs/' + id); if (!r.ok) return; R = await r.json(); tid = id;
+  $('res').hidden = false; $('prov').textContent = 'provenance: ' + R.provenance; $('st').textContent = R.status;
+  $('meta').textContent = `${R.model} · ${R.depth} · ${R.sampler}/${R.pruner} · métrica ${R.metric} (${R.objective_h}) · ${R.trials.length}/${R.n_trials_planned} ensayos · ${R.n_inner_folds} pliegues internos · ${R.seconds} s` + (R.stopped_by ? ` · detenido por ${R.stopped_by}` : '');
+  const t = $('trials'); t.replaceChildren(); const hd = el('tr'); ['#', 'Estado', 'Valor', 'Segundos', 'RAM (MB)', 'Parámetros'].forEach(x => hd.appendChild(el('th', x))); t.appendChild(hd);
+  R.trials.forEach(x => { const tr = el('tr'); if (R.best && x.number === R.best.number) tr.className = 'best'; if (x.state !== 'COMPLETE') tr.className = 'pruned';
+    [x.number, x.state === 'COMPLETE' ? 'completo' : 'PRUNED', f(x.value), x.seconds, x.ram_mb, Object.entries(x.params).map(([k, v]) => `${k}=${typeof v === 'number' && !Number.isInteger(v) ? v.toPrecision(3) : v}`).join(', ')].forEach(v => tr.appendChild(el('td', v))); t.appendChild(tr); });
+  const done = R.trials.filter(x => x.value !== null);
+  chart('c_hist', {type: 'line', data: {labels: R.trials.map(x => x.number), datasets: [{label: 'valor del ensayo', data: R.trials.map(x => x.value), showLine: false, pointRadius: 4}, {label: 'mejor hasta ahora', data: R.history_best, pointRadius: 0, borderColor: '#d9261c'}]}, options: {animation: false}});
+  const imp = R.importance;
+  $('m_imp').textContent = '¿Qué significa? Importancia fANOVA: qué hiperparámetro explica más la variación del error (necesita ≥ 3 ensayos completos).' + (R.importance_note ? ' ⚠ ' + R.importance_note : '');
+  $('m_imp').className = R.importance_note ? 'warn' : 'meaning';
+  if (imp) chart('c_imp', {type: 'bar', data: {labels: Object.keys(imp), datasets: [{label: 'importancia fANOVA', data: Object.values(imp)}]}, options: {animation: false, indexAxis: 'y'}});
+  else if (charts['c_imp']) { charts['c_imp'].destroy(); delete charts['c_imp']; }
+  const keys = Object.keys(R.space);
+  for (const id of ['slice', 'pa', 'pb']) { const s = $(id), cur = s.value; if (s.options.length !== keys.length) { s.replaceChildren(); keys.forEach(k => s.appendChild(el('option', k))); if (id === 'pb' && keys.length > 1) s.selectedIndex = 1; } else if (cur) s.value = cur; }
+  drawSlice(); draw2d(); drawParallel(done, keys); drawPareto(done);
+}
+const ord = (p, v) => { const sp = R.space[p]; return sp.type === 'cat' ? sp.choices.indexOf(v) : (sp.log ? Math.log10(v) : v); };
+function drawSlice() {
+  if (!R) return; const p = $('slice').value; if (!p) return; const done = R.trials.filter(x => x.value !== null), sp = R.space[p];
+  chart('c_slice', {type: 'scatter', data: {datasets: [{label: 'valor', data: done.map(x => ({x: ord(p, x.params[p]), y: x.value}))}]}, options: {animation: false, scales: {x: {title: {display: true, text: p + (sp.log ? ' (log10)' : sp.type === 'cat' ? ' (' + sp.choices.join(' | ') + ')' : '')}}}}});
+}
+const heat = (v, lo, hi) => { const t = hi > lo ? (v - lo) / (hi - lo) : 0; return `hsl(${220 - 220 * t},75%,50%)`; };
+function draw2d() {
+  if (!R) return; const a = $('pa').value, b = $('pb').value; if (!a || !b) return; const done = R.trials.filter(x => x.value !== null); if (!done.length) return;
+  const lo = Math.min(...done.map(x => x.value)), hi = Math.max(...done.map(x => x.value));
+  chart('c_2d', {type: 'scatter', data: {datasets: [{label: 'ensayos', data: done.map(x => ({x: ord(a, x.params[a]), y: ord(b, x.params[b])})), pointBackgroundColor: done.map(x => heat(x.value, lo, hi)), pointRadius: 6}]}, options: {animation: false, plugins: {legend: {display: false}}, scales: {x: {title: {display: true, text: a}}, y: {title: {display: true, text: b}}}}});
+}
+function drawParallel(done, keys) {
+  const c = $('c_par'), g = c.getContext('2d'), W = c.width, H = c.height; g.clearRect(0, 0, W, H); if (!done.length) return;
+  const axes = [...keys, 'valor'], X = i => 60 + i * (W - 120) / (axes.length - 1);
+  const col = axes.map(k => { const v = done.map(x => k === 'valor' ? x.value : ord(k, x.params[k])); return [Math.min(...v), Math.max(...v)]; });
+  const lo = col[axes.length - 1][0], hi = col[axes.length - 1][1];
+  g.font = '12px sans-serif'; g.fillStyle = '#333'; g.strokeStyle = '#999';
+  axes.forEach((k, i) => { g.beginPath(); g.moveTo(X(i), 30); g.lineTo(X(i), H - 20); g.stroke(); g.fillText(k, X(i) - 20, 18); g.fillText(f(col[i][1], 3), X(i) - 18, 28); g.fillText(f(col[i][0], 3), X(i) - 18, H - 6); });
+  [...done].sort((a, b) => b.value - a.value).forEach(x => { g.beginPath(); g.strokeStyle = heat(x.value, lo, hi); g.lineWidth = 1.5;
+    axes.forEach((k, i) => { const v = k === 'valor' ? x.value : ord(k, x.params[k]), [mn, mx] = col[i], y = H - 20 - (mx > mn ? (v - mn) / (mx - mn) : 0.5) * (H - 50); i ? g.lineTo(X(i), y) : g.moveTo(X(i), y); }); g.stroke(); });
+}
+function drawPareto(done) {
+  if (!done.length) return; const front = new Set(R.pareto);
+  chart('c_par2', {type: 'scatter', data: {datasets: [{label: 'ensayos', data: done.filter(x => !front.has(x.number)).map(x => ({x: x.seconds, y: x.value})), pointBackgroundColor: '#999'},
+    {label: 'frente de Pareto', data: done.filter(x => front.has(x.number)).sort((a, b) => a.seconds - b.seconds).map(x => ({x: x.seconds, y: x.value})), pointBackgroundColor: '#d9261c', showLine: true, borderColor: '#d9261c', pointRadius: 6}]},
+    options: {animation: false, scales: {x: {title: {display: true, text: 'tiempo del ensayo (s)'}}, y: {title: {display: true, text: 'valor (RMSE interno)'}}}}});
+}
+async function applyBest() {
+  const r = await fetch(`/tune/runs/${tid}/apply`, {method: 'POST'}); const j = await r.json();
+  if (!r.ok) { $('applymsg').textContent = 'Error: ' + (j.detail || r.status); return; }
+  $('applymsg').replaceChildren(el('span', 'Guardado. '), Object.assign(el('a', 'Entrenar con este espacio →'), {href: j.train_url}));
+  $('applynote').hidden = false; $('applynote').textContent = j.note;
+}
+async function loadRuns() {
+  const r = await (await fetch('/tune/runs')).json(); const t = $('runs'); t.replaceChildren();
+  r.forEach(x => { const tr = el('tr'); [x.id, x.model, x.depth, x.status, x.n_trials + ' ensayos', f(x.best), x.applied ? 'aplicado' : ''].forEach(v => tr.appendChild(el('td', v)));
+    const td = el('td'), b = el('button', 'ver'); b.onclick = () => show(x.id); td.appendChild(b); tr.appendChild(td); t.appendChild(tr); });
+}
+loadSpace(); loadRuns();
+</script>
+{% endblock %}

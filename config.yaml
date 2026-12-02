@@ -1,0 +1,46 @@
+# Configuracion global AP-03 (equipo objetivo: 8 GB RAM, solo CPU)
+seed: 42
+
+paths:
+  data_raw: data/raw
+  data_interim: data/interim
+  data_processed: data/processed
+  runs: runs
+  reports: reports
+  db: runs/app.sqlite
+
+resources:
+  max_ram_mb: 2000        # tope duro de un job: al superarlo se pausa y guarda checkpoint
+  idle_ram_mb: 300        # objetivo en reposo (lo verifica el test de humo)
+  n_jobs: 2               # hilos CPU para RF/XGB/torch
+  max_concurrent_jobs: 1  # un entrenamiento a la vez
+  dtype: float32
+
+time:
+  step: 1h                # los sensores de 15 min se promedian a hora
+  window_h: 168           # ventana de entrada (manuscrito sec. 2.3), fija
+  horizons_h: [1, 6, 12, 24, 48, 72]
+  max_horizon_h: 72
+  gap_h: 240              # ventana 168 h + horizonte 72 h (evita fuga)
+  depths_cm: [10, 30, 60]
+
+splits:
+  dev: 0.70
+  val: 0.15
+  test: 0.15              # cronologico final, intocable hasta la evaluacion
+  outer_folds: 5
+  inner_folds: 3
+
+optuna:
+  trials_trees: 15        # RF / XGBoost
+  trials_nn: 5            # LSTM / LSTM-Attention (8 GB)
+  sampler: tpe
+  pruner: median
+
+mpc:
+  control_horizon_h: 24
+  step_h: 1
+  ga_light: {population: 60, generations: 40}
+  ga_paper: {population: 120, generations: 80}
+
+provenance_values: [simulado, retrospectivo, experimental]
