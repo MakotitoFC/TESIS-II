@@ -8,8 +8,8 @@
       <select id="ev">{% for e in evals %}<option value="{{ e.id }}">{{ e.id }} · {{ e.models }} · {{ e.depth }} · {{ e.prov }}</option>{% else %}<option value="">(sin evaluaciones)</option>{% endfor %}</select></p>
     <p>Explicabilidad (opcional):<br>
       {% for x in exps %}<label><input type="checkbox" class="ex" value="{{ x.id }}"> {{ x.model }} · {{ x.depth }} · {{ x.id }}</label><br>{% else %}(sin resultados){% endfor %}</p>
-    <p>Simulaciones del riego (opcional; sin evaluación se genera un informe solo de simulación):<br>
-      {% for s in sims %}<label><input type="checkbox" class="sm" value="{{ s.id }}"> {{ s.site }} · {{ s.crop }} · {{ s.n }} escenarios · {{ s.strategies }} · {{ s.id }}</label><br>{% else %}(sin simulaciones terminadas){% endfor %}</p>
+    <p>Ejecuciones de riego (opcional):<br>
+      {% for s in sims %}<label><input type="checkbox" class="sm" value="{{ s.id }}"> {{ s.site }} · {{ s.crop }} · {{ s.n }} escenarios · {{ s.strategies }} · {{ s.id }}</label><br>{% else %}(sin ejecuciones terminadas){% endfor %}</p>
     <p>Formatos: <label><input type="checkbox" class="fm" value="docx" checked> Word</label>
       <label><input type="checkbox" class="fm" value="pdf" checked> PDF</label>
       <label><input type="checkbox" class="fm" value="xlsx" checked> Excel</label></p>

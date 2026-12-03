@@ -14,7 +14,7 @@ import {
   Sparkles,
   Sun,
 } from 'lucide-react';
-import { recordUiAudit } from './api';
+import { apiFetch, apiJson, recordUiAudit } from './api';
 import { ChatbotWidget } from './components/ChatbotWidget';
 import { Lang, TRANSLATIONS, Theme } from './i18n';
 import { AuditPage } from './pages/AuditPage';
@@ -59,6 +59,18 @@ export const App: React.FC = () => {
       setRoute(target);
       recordUiAudit('PAGE_VIEW', 'ui', `Navigate to ${target}`, { route: target });
     }
+  };
+
+  const startTrainingFromChat = async (model: string) => {
+    const datasets = await apiFetch<Array<{ id: number }>>('/api/datasets');
+    if (!datasets.length) throw new Error(lang === 'es' ? 'Primero carga un conjunto de datos.' : 'Load a dataset first.');
+    await apiJson('/train/start', 'POST', {
+      dataset_id: datasets[0].id,
+      model,
+      depth: 'sm_10',
+      quick: true,
+    });
+    navigate('/train');
   };
 
   const changeTheme = (nextTheme: Theme, actor = 'usuario') => {
@@ -177,6 +189,7 @@ export const App: React.FC = () => {
         onSetTheme={changeTheme}
         onSetLang={changeLang}
         onNavigate={navigate}
+        onStartTraining={startTrainingFromChat}
       />
     </div>
   );

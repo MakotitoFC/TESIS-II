@@ -10,7 +10,7 @@
     dataset <select id="ds">{% for d in datasets %}<option value="{{ d[0] }}">#{{ d[0] }} · {{ d[1] }}</option>{% endfor %}</select>
     modelo <select id="model"><option value="rf">Random Forest</option><option value="xgb">XGBoost</option><option value="lstm">LSTM</option><option value="lstm_attn">LSTM-Attention</option></select>
     profundidad <select id="depth"><option>sm_10</option><option>sm_30</option><option>sm_60</option></select>
-    <label><input type="checkbox" id="quick" checked> prueba rápida</label>
+    <label><input type="checkbox" id="quick" checked> modo rápido</label>
     <button onclick="start()">Entrenar</button> <button onclick="cancelJob()">Cancelar</button>
     <p id="status">Sin trabajo en curso.</p>
     <pre id="log" hidden></pre>

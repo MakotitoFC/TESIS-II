@@ -7,7 +7,7 @@ from pathlib import Path
 import psutil
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -19,6 +19,8 @@ from .core.jobs import jobs
 
 _proc = psutil.Process()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+frontend_dist = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+frontend_index = frontend_dist / "index.html"
 
 
 @asynccontextmanager
@@ -40,6 +42,19 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+if (frontend_dist / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=str(frontend_dist / "assets")), name="frontend-assets")
+
+
+def _frontend_page(request: Request):
+    if frontend_index.is_file():
+        return FileResponse(frontend_index)
+    return templates.TemplateResponse(request, "index.html", {"cfg": get_config()})
+
+
+for _route in ("/", "/data", "/train", "/eval", "/explain", "/infer", "/tune", "/sim", "/report", "/audit"):
+    app.add_api_route(_route, _frontend_page, methods=["GET"], include_in_schema=False)
 
 
 def _module_from_path(p: str) -> str:
@@ -121,14 +136,6 @@ def health():
 @app.get("/ui/health", response_class=HTMLResponse)
 def ui_health(request: Request):
     return templates.TemplateResponse(request, "_health.html", {"h": health_data()})
-
-
-@app.get("/")
-def index(request: Request):
-    frontend_url = os.environ.get("FRONTEND_URL", "").strip()
-    if frontend_url:
-        return RedirectResponse(frontend_url)
-    return templates.TemplateResponse(request, "index.html", {"cfg": get_config()})
 
 
 @app.post("/jobs/{module}")

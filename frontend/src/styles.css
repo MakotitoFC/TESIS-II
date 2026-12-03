@@ -369,6 +369,18 @@ pre.log-box {
 .chat-bubble.user { align-self: flex-end; background: var(--primary); color: #ffffff; }
 [data-theme='dark'] .chat-bubble.user { color: #091310; }
 .chat-bubble.assistant { align-self: flex-start; background: var(--bg-muted); color: var(--text); }
+.chat-recording { display: flex; align-items: center; gap: 0.55rem; }
+.chat-recording-indicator {
+  width: 0.55rem;
+  height: 0.55rem;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--primary);
+  animation: recording-pulse 1.2s ease-in-out infinite;
+}
+@keyframes recording-pulse {
+  50% { opacity: 0.35; }
+}
 .chat-chips {
   padding: 0.4rem 0.8rem;
   display: flex;

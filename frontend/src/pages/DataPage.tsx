@@ -98,7 +98,7 @@ export const DataPage: React.FC<{ lang: Lang }> = ({ lang }) => {
           </button>
         </div>
 
-        <div className="warn-banner" style={{ marginTop: '0.9rem' }}>{t.synthWarn}</div>
+        {t.synthWarn && <div className="warn-banner" style={{ marginTop: '0.9rem' }}>{t.synthWarn}</div>}
         <div className="row">
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => runAction('/api/sample-dataset/load')}>
             {t.sampleBtn}

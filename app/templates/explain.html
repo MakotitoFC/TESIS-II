@@ -6,7 +6,7 @@
 {% block content %}
   <h1>Explicabilidad</h1>
   <div class="card">
-    <p>Se calcula sobre la partición de prueba. Elija una corrida entrenada.</p>
+    <p>Se calcula sobre los datos reservados para evaluación. Elija una corrida entrenada.</p>
     <select id="run">{% for r in runs %}<option value="{{ r[0] }}">{{ r[1] }} · {{ r[0] }} · {{ r[2] }}</option>{% else %}<option value="">(sin corridas)</option>{% endfor %}</select>
     <button onclick="start()">Explicar</button> <span id="status"></span><pre id="log" hidden></pre>
   </div>
@@ -29,7 +29,7 @@
       <div class="meaning">¿Qué significa? Cada fila es una hora del día de la predicción; oscuro = más atención. Muestra si el modelo mira otras horas según el momento del día.</div>
     </div>
 
-    <h4>Máscaras de estrés y alerta (estación 1, prueba)</h4><canvas id="c4"></canvas>
+    <h4>Máscaras de estrés y alerta (estación 1)</h4><canvas id="c4"></canvas>
     <p id="thr"></p>
     <div class="meaning">¿Qué significa? Rojo: humedad observada bajo el umbral de riego (estrés real). Naranja: el modelo predijo estar bajo el umbral (alerta). Rojo sin naranja = estrés no anticipado.</div>
 
@@ -54,7 +54,7 @@ async function show(id) {
   const r = await fetch('/explain/runs/' + id); if (!r.ok) return; const R = await r.json();
   charts.forEach(c => c.destroy()); charts = [];
   $('res').hidden = false; $('prov').textContent = 'provenance: ' + R.provenance;
-  $('meta').textContent = `${R.model} · ${R.depth} · n prueba = ${R.n_test} · RMSE base ${R.base_rmse.toFixed(4)} · ${R.seconds} s`;
+  $('meta').textContent = `${R.model} · ${R.depth} · n evaluación = ${R.n_test} · RMSE base ${R.base_rmse.toFixed(4)} · ${R.seconds} s`;
   const ul = el('ul'); R.interpretation.forEach(t => ul.appendChild(el('li', t))); $('interp').replaceChildren(ul);
   const lu = el('ul'); R.limits.forEach(t => lu.appendChild(el('li', t))); $('limits').replaceChildren(el('b', 'Límites: '), lu);
   mk('c1', {type: 'bar', data: {labels: R.importance.map(x => x.group), datasets: [{label: 'Δ RMSE', data: R.importance.map(x => x.importance)}]}, options: {animation: false, indexAxis: 'y'}});

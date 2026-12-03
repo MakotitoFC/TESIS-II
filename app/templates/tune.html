@@ -11,15 +11,15 @@
     dataset <select id="ds">{% for d in datasets %}<option value="{{ d[0] }}">#{{ d[0] }} · {{ d[1] }}</option>{% endfor %}</select>
     modelo <select id="model" onchange="loadSpace()"><option value="rf">Random Forest</option><option value="xgb">XGBoost</option><option value="lstm">LSTM</option><option value="lstm_attn">LSTM-Attention</option></select>
     profundidad <select id="depth"><option>sm_10</option><option>sm_30</option><option>sm_60</option></select>
-    <label><input type="checkbox" id="quick" checked onchange="loadSpace()"> prueba rápida</label><br>
+    <label><input type="checkbox" id="quick" checked onchange="loadSpace()"> modo rápido</label><br>
     ensayos <input id="trials" size="3" placeholder="auto"> tiempo máx. (s) <input id="timeout" size="5" value="900">
     sampler <select id="sampler"><option value="tpe">TPE</option><option value="random">Aleatorio</option></select>
     pruner <select id="pruner"><option value="median">Mediana</option><option value="hyperband">Hyperband</option></select>
     métrica <select id="metric"><option value="rmse_24">RMSE a 24 h</option><option value="rmse_mean">RMSE medio de horizontes</option></select>
-    semilla <input id="seed" size="5" value="42">
+    inicialización <input id="seed" size="5" value="42">
     <h4>Espacio de búsqueda (límites duros para proteger la RAM)</h4>
     <table id="space"></table>
-    <div class="warn">La búsqueda usa solo la CV interna del tramo de desarrollo (≥ 2 pliegues walk-forward, purga 72 h). No toca la validación, la prueba ni los pliegues externos. Un solo estudio a la vez; sin pausa (use «Cancelar»; los ensayos hechos se conservan). CMA-ES no está disponible (requiere un paquete extra).</div>
+    <div class="warn">La búsqueda usa solo la CV interna del tramo de desarrollo (≥ 2 pliegues walk-forward, purga 72 h). No modifica el conjunto reservado ni los pliegues externos. Un solo estudio a la vez; sin pausa (use «Cancelar»; los ensayos hechos se conservan). CMA-ES no está disponible (requiere un paquete extra).</div>
     <button onclick="start()">Iniciar estudio</button> <button onclick="cancelJob()">Cancelar</button> <span id="status"></span>
     <pre id="log" hidden></pre>
   </div>

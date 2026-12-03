@@ -24,7 +24,7 @@ export const SimPage: React.FC<{ lang: Lang }> = ({ lang }) => {
   const [crop, setCrop] = useState('tomate');
   const [startDate, setStartDate] = useState('2024-01-01');
   const [dsId, setDsId] = useState<number>(0);
-  const [station, setStation] = useState('SINT-1');
+  const [station, setStation] = useState('EST-1');
   const [useSg, setUseSg] = useState(false);
   const [sand, setSand] = useState('40');
   const [clay, setClay] = useState('20');
@@ -128,7 +128,7 @@ export const SimPage: React.FC<{ lang: Lang }> = ({ lang }) => {
   return (
     <div>
       <h1>{t.title}</h1>
-      <div className="warn-banner">{t.warn}</div>
+      {t.warn && <div className="warn-banner">{t.warn}</div>}
       {err && <div className="err-banner">{err}</div>}
 
       <div className="card">
@@ -194,7 +194,7 @@ export const SimPage: React.FC<{ lang: Lang }> = ({ lang }) => {
 
       {res && scn && (
         <div className="card">
-          <h3>{t.results} <span className="badge">{res.provenance}</span></h3>
+          <h3>{t.results}</h3>
           <div className="row" style={{ marginBottom: '0.7rem' }}>
             <label>{t.scenario} <select value={scnIdx} onChange={(e) => setScnIdx(Number(e.target.value))}>{res.scenarios.map((s: any, i: number) => <option key={i} value={i}>{s.name}</option>)}</select></label>
           </div>

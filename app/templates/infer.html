@@ -14,7 +14,7 @@
 
   <div class="card">
     <h3>2. Entrada</h3>
-    <p>Últimas ≥169 horas consecutivas (datos de 15 min se promedian por hora; valores fuera de rango físico se tratan como faltantes) (timestamp, humedades, T2M, RH2M, WS2M, PRECTOT, SWDOWN). Pegue JSON o cargue un ejemplo de la partición de prueba.</p>
+    <p>Últimas ≥169 horas consecutivas (datos de 15 min se promedian por hora; valores fuera de rango físico se tratan como faltantes) (timestamp, humedades, T2M, RH2M, WS2M, PRECTOT, SWDOWN). Pegue JSON o cargue una ventana reciente.</p>
     <button onclick="sample()">Cargar ejemplo</button>
     <textarea id="rows" placeholder='[{"timestamp":"2024-01-01 00:00:00","sm_10":0.25,...}, ...]'></textarea>
     <p>Suelo (opcional; si falta se usa la metadata o una referencia relativa):
@@ -45,7 +45,7 @@ async function loadRuns() {
 function info() {
   const o = $('run').selectedOptions[0]; if (!o) return; const x = JSON.parse(o.dataset.i); const b = $('runinfo');
   b.hidden = false;
-  b.textContent = x.prepared ? `Provenance: ${x.provenance}. Cobertura empírica del intervalo en prueba por horizonte: ${x.coverage_test.map(c => (100 * c).toFixed(0) + ' %').join(', ')} (nominal 90 %). Entradas fuera de distribución en prueba: ${(100 * x.ood_rate_test).toFixed(1)} %.` : 'Pulse «Preparar para inferencia» (calibra intervalos y el detector de entradas atípicas).';
+  b.textContent = x.prepared ? `Procedencia: ${x.provenance}. Cobertura empírica del intervalo por horizonte: ${x.coverage_test.map(c => (100 * c).toFixed(0) + ' %').join(', ')} (nominal 90 %). Entradas fuera de distribución: ${(100 * x.ood_rate_test).toFixed(1)} %.` : 'Pulse «Preparar para inferencia» (calibra intervalos y el detector de entradas atípicas).';
 }
 $('run').onchange = info;
 async function prepare() {

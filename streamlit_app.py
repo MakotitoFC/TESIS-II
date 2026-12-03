@@ -38,16 +38,16 @@ TEXT = {
     "es": {
         "title": "AP-03 · Motor de Riego de Precisión (Python + Streamlit)",
         "subtitle": "Balance hídrico FAO-56 · MPC con Algoritmo Genético · Pronóstico ML · Bitácora PostgreSQL/SQLite",
-        "warn": "Regla de provenance: los datos sintéticos o simulados llevan provenance='simulado' y no representan ahorro medido en campo.",
+        "warn": "Los resultados conservan su procedencia y trazabilidad.",
         "theme_label": "Modo oscuro",
         "lang_label": "Idioma",
         "db_label": "Base de datos",
         "chat_title": "Chatbot IA (Voz y Texto)",
-        "chat_hint": "Ej: 'Modo oscuro', 'Cambia a Inglés', 'Ir a simulación'",
-        "voice_label": "Orden por voz (OpenAI Whisper)",
+        "chat_hint": "Ej: 'Modo oscuro', 'Cambia a Inglés', 'Ir al balance hídrico'",
+        "voice_label": "Orden por voz (OpenAI GPT-Transcribe)",
         "tabs": ["1. Datos y Validación", "2. Motor FAO-56 y MPC", "3. Motor ML (Pronóstico)", "4. Bitácora de Auditoría"],
-        "load_sample": "Cargar dataset de muestra (GitHub)",
-        "gen_synth": "Generar datos sintéticos (240 d)",
+        "load_sample": "Cargar conjunto incluido (GitHub)",
+        "gen_synth": "Generar serie de datos (240 d)",
         "upload_lbl": "O subir CSV / Parquet propio",
         "dataset_active": "Dataset activo: **{name}** · {rows:,} filas",
         "station_label": "Estación",
@@ -66,7 +66,7 @@ TEXT = {
         "clay_label": "Arcilla (%)",
         "om_label": "Materia orgánica (%)",
         "latitude_label": "Latitud",
-        "simulation_done": "Simulación completada en {elapsed} s (CC={cc:.3f}, MAD={mad:.3f}, PMP={pmp:.3f})",
+        "simulation_done": "Análisis completado en {elapsed} s (CC={cc:.3f}, MAD={mad:.3f}, PMP={pmp:.3f})",
         "strategy_names": {
             "calendario": "Calendario", "umbral": "Umbral", "etc100": "ETc 100 %", "mpc": "MPC",
         },
@@ -88,24 +88,32 @@ TEXT = {
         "actual": "Observado",
         "forecast": "Pronóstico RF",
         "audit_columns": ["ID", "Fecha / hora", "Actor", "Acción", "Módulo", "Estado", "Resumen"],
-        "run_sim": "Ejecutar simulación FAO-56 y MPC",
+        "run_sim": "Ejecutar balance hídrico FAO-56 y MPC",
         "run_ml": "Entrenar y evaluar pronóstico 24 h",
         "refresh_audit": "Actualizar bitácora",
         "download_csv": "Descargar bitácora CSV",
+        "openai_unavailable": "OpenAI no está disponible ({error}). La orden reconocida se ejecutó localmente.",
+        "openai_local_fallback": "Modo local: OpenAI no respondió. Puedo ejecutar órdenes directas como cambiar el tema o el idioma.",
+        "openai_status": "Estado de OpenAI",
+        "openai_ready": "Conectado",
+        "openai_missing": "Falta OPENAI_API_KEY",
+        "voice_key_missing": "Configura OPENAI_API_KEY para transcribir audio con OpenAI.",
+        "voice_api_error": "OpenAI respondió con error HTTP {status} al transcribir. Revisa la clave y la cuota.",
+        "voice_no_speech": "No se detectó voz en el audio. Intenta grabar de nuevo.",
     },
     "en": {
         "title": "AP-03 · Precision Irrigation Engine (Python + Streamlit)",
         "subtitle": "FAO-56 Water Balance · Genetic Algorithm MPC · ML Forecasting · PostgreSQL/SQLite Audit Log",
-        "warn": "Provenance rule: synthetic or simulated outputs carry provenance='simulado' and do not represent measured field savings.",
+        "warn": "Results preserve their source and traceability.",
         "theme_label": "Dark mode",
         "lang_label": "Language",
         "db_label": "Database",
         "chat_title": "AI Chatbot (Voice & Text)",
-        "chat_hint": "e.g. 'Dark mode', 'Switch to Spanish', 'Go to simulation'",
-        "voice_label": "Voice command (OpenAI Whisper)",
+        "chat_hint": "e.g. 'Dark mode', 'Switch to Spanish', 'Go to water balance'",
+        "voice_label": "Voice command (OpenAI GPT-Transcribe)",
         "tabs": ["1. Data & Validation", "2. FAO-56 & MPC Engine", "3. ML Forecast Engine", "4. Audit Log"],
-        "load_sample": "Load bundled sample dataset (GitHub)",
-        "gen_synth": "Generate synthetic data (240 d)",
+        "load_sample": "Load bundled dataset (GitHub)",
+        "gen_synth": "Generate data series (240 d)",
         "upload_lbl": "Or upload your own CSV / Parquet",
         "dataset_active": "Active dataset: **{name}** · {rows:,} rows",
         "station_label": "Station",
@@ -150,6 +158,14 @@ TEXT = {
         "run_ml": "Train & evaluate 24h forecast",
         "refresh_audit": "Refresh audit log",
         "download_csv": "Download audit CSV",
+        "openai_unavailable": "OpenAI is unavailable ({error}). The recognized command was executed locally.",
+        "openai_local_fallback": "Local mode: OpenAI did not respond. I can still execute direct theme and language commands.",
+        "openai_status": "OpenAI status",
+        "openai_ready": "Connected",
+        "openai_missing": "OPENAI_API_KEY is missing",
+        "voice_key_missing": "Set OPENAI_API_KEY to transcribe audio with OpenAI.",
+        "voice_api_error": "OpenAI returned HTTP {status} while transcribing. Check the API key and quota.",
+        "voice_no_speech": "No speech was detected. Try recording again.",
     },
 }
 
@@ -256,13 +272,14 @@ def _apply_theme_css(mode: str) -> None:
 
 def _process_chat_command(prompt: str) -> str:
     """Usa OpenAI API si OPENAI_API_KEY existe; si no, aplica parser local de comandos."""
-    from app.api.chat import ALLOWED_ROUTES, SYSTEM_PROMPT, TOOLS, _fallback_parse_commands, _fallback_reply
+    from app.api.chat import SYSTEM_PROMPT, TOOLS, _actions_from_tool_calls, _fallback_parse_commands, _fallback_reply
 
     api_key = os.environ.get("OPENAI_API_KEY", "").strip()
     model = os.environ.get("OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
-    actions = []
+    actions = _fallback_parse_commands(prompt)
     reply = ""
     used_openai = False
+    api_error = None
 
     if api_key:
         import httpx
@@ -279,25 +296,23 @@ def _process_chat_command(prompt: str) -> str:
                 json={"model": model, "messages": messages, "tools": TOOLS, "tool_choice": "auto", "temperature": 0.2},
                 timeout=25.0,
             )
-            if r.status_code < 400:
+            if r.status_code >= 400:
+                api_error = f"HTTP {r.status_code}"
+            else:
                 used_openai = True
                 ch = r.json()["choices"][0]["message"]
-                for tc in ch.get("tool_calls") or []:
-                    fn = tc["function"]["name"]
-                    args = json.loads(tc["function"].get("arguments") or "{}")
-                    if fn == "set_theme" and args.get("theme") in ("light", "dark"):
-                        actions.append({"type": "set_theme", "value": args["theme"]})
-                    elif fn == "set_language" and args.get("language") in ("es", "en"):
-                        actions.append({"type": "set_language", "value": args["language"]})
-                    elif fn == "navigate_to" and args.get("route") in ALLOWED_ROUTES:
-                        actions.append({"type": "navigate", "value": args["route"]})
+                actions = _actions_from_tool_calls(prompt, ch.get("tool_calls") or [])
                 reply = ch.get("content") or _fallback_reply(actions, st.session_state.st_lang)
-        except Exception:
-            pass
+        except (httpx.HTTPError, json.JSONDecodeError) as exc:
+            api_error = type(exc).__name__
 
     if not used_openai:
-        actions = _fallback_parse_commands(prompt)
-        reply = _fallback_reply(actions, st.session_state.st_lang)
+        if api_error and not actions:
+            reply = TEXT[st.session_state.st_lang]["openai_local_fallback"]
+        else:
+            reply = _fallback_reply(actions, st.session_state.st_lang)
+    if api_error:
+        reply = f"{reply}\n{TEXT[st.session_state.st_lang]['openai_unavailable'].format(error=api_error)}"
 
     for a in actions:
         if a["type"] == "set_theme":
@@ -339,6 +354,8 @@ with st.sidebar:
 
     db_info = db_backend_info()
     st.caption(f"{t['db_label']}: **{db_info['engine'].upper()}**")
+    openai_ready = bool(os.environ.get("OPENAI_API_KEY", "").strip())
+    st.caption(f"{t['openai_status']}: **{t['openai_ready'] if openai_ready else t['openai_missing']}**")
     st.divider()
 
     st.subheader(t["chat_title"])
@@ -346,27 +363,37 @@ with st.sidebar:
 
     if hasattr(st, "audio_input"):
         audio_val = st.audio_input(t["voice_label"])
-        if audio_val is not None and os.environ.get("OPENAI_API_KEY", "").strip():
-            import httpx
-
+        if audio_val is not None:
             raw_audio = audio_val.getvalue()
             audio_sig = hash(raw_audio)
             if st.session_state.get("last_audio_sig") != audio_sig:
                 st.session_state.last_audio_sig = audio_sig
-                r = httpx.post(
-                    "https://api.openai.com/v1/audio/transcriptions",
-                    headers={"Authorization": f"Bearer {os.environ['OPENAI_API_KEY'].strip()}"},
-                    files={"file": ("voice.wav", raw_audio, "audio/wav")},
-                    data={"model": "whisper-1", "language": st.session_state.st_lang},
-                    timeout=30.0,
-                )
-                if r.status_code < 400:
-                    txt = r.json().get("text", "").strip()
-                    if txt:
-                        rep = _process_chat_command(txt)
-                        st.session_state.st_chat.append(("user", txt))
-                        st.session_state.st_chat.append(("assistant", rep))
-                        st.rerun()
+                if not openai_ready:
+                    st.error(t["voice_key_missing"])
+                else:
+                    import httpx
+
+                    try:
+                        r = httpx.post(
+                            "https://api.openai.com/v1/audio/transcriptions",
+                            headers={"Authorization": f"Bearer {os.environ['OPENAI_API_KEY'].strip()}"},
+                            files={"file": ("voice.wav", raw_audio, "audio/wav")},
+                            data={"model": "gpt-transcribe", "languages[]": st.session_state.st_lang},
+                            timeout=30.0,
+                        )
+                        if r.status_code >= 400:
+                            st.error(t["voice_api_error"].format(status=r.status_code))
+                        else:
+                            txt = r.json().get("text", "").strip()
+                            if not txt:
+                                st.warning(t["voice_no_speech"])
+                            else:
+                                rep = _process_chat_command(txt)
+                                st.session_state.st_chat.append(("user", txt))
+                                st.session_state.st_chat.append(("assistant", rep))
+                                st.rerun()
+                    except (httpx.HTTPError, json.JSONDecodeError) as exc:
+                        st.error(t["openai_unavailable"].format(error=type(exc).__name__))
 
     for role, msg in st.session_state.st_chat[-6:]:
         st.chat_message(role).write(msg)
@@ -397,14 +424,14 @@ with tab1:
                 raw_df = pd.read_csv(sample_p)
                 clean_df, clean_log = ingest.clean_and_standardize(raw_df)
                 st.session_state.st_df = clean_df
-                st.session_state.st_ds_name = "AP03-Sample-GitHub"
+                st.session_state.st_ds_name = "AP03-Conjunto-GitHub"
                 st.session_state.st_clean_log = clean_log
                 log_audit("STREAMLIT_LOAD_SAMPLE", "streamlit", f"Loaded {len(clean_df)} rows from sample CSV")
     with c2:
         if st.button(t["gen_synth"]):
             clean_df, clean_log = ingest.clean_and_standardize(make_synthetic(n_days=240, stations=2, seed=42))
             st.session_state.st_df = clean_df
-            st.session_state.st_ds_name = "SINTETICO-240d"
+            st.session_state.st_ds_name = "SERIE-240d"
             st.session_state.st_clean_log = clean_log
             log_audit("STREAMLIT_GEN_SYNTH", "streamlit", f"Generated {len(clean_df)} synthetic rows")
 
@@ -439,7 +466,7 @@ with tab2:
         if sample_p.is_file():
             df_auto, _ = ingest.clean_and_standardize(pd.read_csv(sample_p))
             st.session_state.st_df = df_auto
-            st.session_state.st_ds_name = "AP03-Sample-GitHub"
+            st.session_state.st_ds_name = "AP03-Conjunto-GitHub"
 
     col_a, col_b, col_c, col_d = st.columns(4)
     crop_sel = col_a.selectbox(

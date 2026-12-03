@@ -3,7 +3,7 @@ services:
     name: ap03-backend
     runtime: python
     plan: free
-    buildCommand: pip install -r requirements.txt
+    buildCommand: npm ci --prefix frontend && npm run build --prefix frontend && pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     envVars:
       - key: DATABASE_URL
@@ -14,10 +14,10 @@ services:
         sync: false
       - key: OPENAI_MODEL
         value: gpt-4o-mini
-      - key: ALLOWED_ORIGINS
-        value: https://ap03-frontend.onrender.com
-      - key: FRONTEND_URL
-        value: https://ap03-frontend.onrender.com
+      - key: OPENAI_TRANSCRIPTION_MODEL
+        value: gpt-transcribe
+      - key: OPENAI_TTS_MODEL
+        value: gpt-4o-mini-tts
 
   - type: web
     name: ap03-streamlit
@@ -34,19 +34,6 @@ services:
         sync: false
       - key: OPENAI_MODEL
         value: gpt-4o-mini
-
-  - type: web
-    name: ap03-frontend
-    runtime: static
-    buildCommand: cd frontend && npm ci && npm run build
-    staticPublishPath: frontend/dist
-    envVars:
-      - key: VITE_API_URL
-        value: https://ap03-backend.onrender.com
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
 
 databases:
   - name: ap03-postgres

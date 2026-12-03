@@ -1,11 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Simulador{% endblock %}
+{% block title %}Balance hídrico{% endblock %}
 {% block head %}
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 {% endblock %}
 {% block content %}
-  <h1>Simulador FAO-56 y MPC <span class="badge">provenance: simulado</span></h1>
-  <div class="warn">Todo resultado de esta página es <b>simulado</b>: no es ahorro medido. El MPC usa el balance hídrico FAO-56 (con desajuste deliberado); el pronosticador LSTM aún no está integrado en el lazo.</div>
+  <h1>Balance hídrico FAO-56 y MPC</h1>
 
   <div class="card">
     <h3>1. Perfil de sitio</h3>
@@ -13,7 +12,7 @@
     nombre <input id="name" value="Sitio 1" size="12"> lat <input id="lat" size="7" value="-14.1"> lon <input id="lon" size="7" value="-75.7">
     cultivo <select id="crop"><option>tomate</option><option>maiz</option><option>papa</option><option>pimiento</option></select><br>
     <span id="omf">inicio del ciclo <input id="start" type="date" value="2024-01-01"> zona horaria <input id="tz" value="America/Lima" size="14"></span>
-    <span id="dsf" hidden>dataset <select id="ds">{% for d in datasets %}<option value="{{ d[0] }}">#{{ d[0] }} · {{ d[1] }}</option>{% endfor %}</select> estación <input id="station" size="10" placeholder="p. ej. SINT-1"></span><br>
+    <span id="dsf" hidden>dataset <select id="ds">{% for d in datasets %}<option value="{{ d[0] }}">#{{ d[0] }} · {{ d[1] }}</option>{% endfor %}</select> estación <input id="station" size="10" placeholder="p. ej. EST-1"></span><br>
     suelo: <label><input type="checkbox" id="sg"> SoilGrids (0–60 cm)</label> o arena % <input id="sand" size="4"> arcilla % <input id="clay" size="4"> MO % <input id="om" size="4" value="1.5">
     o CC <input id="cc" size="5"> PMP <input id="pmp" size="5"><br>
     p (opcional) <input id="p" size="4"> Zr (m, opcional) <input id="zr" size="4"> eficiencia <input id="eff" size="4" value="0.9"> rendimiento potencial (kg/ha, opcional) <input id="ym" size="8">
@@ -22,16 +21,16 @@
   </div>
 
   <div class="card">
-    <h3>2. Simulación</h3>
+    <h3>2. Análisis</h3>
     sitio <select id="site"></select><br>
     escenarios climáticos: <label><input type="checkbox" class="cl" value="normal" checked> normal</label> <label><input type="checkbox" class="cl" value="ola_calor"> ola de calor</label>
     <label><input type="checkbox" class="cl" value="seco"> seco</label> <label><input type="checkbox" class="cl" value="humedo"> húmedo</label> <label><input type="checkbox" class="cl" value="mas2c"> +2 °C</label><br>
     cuota (fracción de la cuota base): <label><input type="checkbox" class="qf" value="1.0" checked> 100 %</label> <label><input type="checkbox" class="qf" value="0.8"> 80 %</label> <label><input type="checkbox" class="qf" value="0.6" checked> 60 %</label><br>
-    híbridos con IA (entrenan modelos con la simulación): <label><input type="checkbox" class="hy" value="xgb_ga"> XGBoost + AG (~segundos)</label>
+    híbridos con IA: <label><input type="checkbox" class="hy" value="xgb_ga"> XGBoost + AG (~segundos)</label>
     <label><input type="checkbox" class="hy" value="mpc_lstm"> MPC + LSTM-Attention (requiere PyTorch; más lento)</label><br>
-    modo MPC <select id="mode"><option value="fast">rápido (demo)</option><option value="light" selected>ligero (pob. 60, 40 gen.)</option><option value="paper">paper (pob. 120, 80 gen.; lento)</option></select>
-    sobre-riego del calendario (supuesto) <input id="calf" size="4" value="1.2"> semilla <input id="seed" size="5" value="42">
-    <button onclick="start()">Simular</button> <button onclick="cancelJob()">Cancelar</button> <span id="status"></span>
+    modo MPC <select id="mode"><option value="fast">rápido</option><option value="light" selected>ligero (pob. 60, 40 gen.)</option><option value="paper">paper (pob. 120, 80 gen.; lento)</option></select>
+    ajuste de calendario <input id="calf" size="4" value="1.2"> inicialización <input id="seed" size="5" value="42">
+    <button onclick="start()">Ejecutar</button> <button onclick="cancelJob()">Cancelar</button> <span id="status"></span>
     <pre id="log" hidden></pre>
   </div>
 

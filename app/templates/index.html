@@ -15,18 +15,17 @@
   </section>
 
   <h2>Flujo de trabajo</h2>
-  <div class="flow card" style="padding:.75rem 1rem"><span>1 Datos</span><i>→</i><span>2 Entrenamiento</span><i>→</i><span>3 Evaluación</span><i>→</i><span>4 Explicabilidad</span><i>→</i><span>7 Optuna</span><i>→</i><span>3b Simulación y MPC</span><i>→</i><span>6 Inferencia</span><i>→</i><span>5 Reportes</span></div>
+  <div class="flow card" style="padding:.75rem 1rem"><span>1 Datos</span><i>→</i><span>2 Entrenamiento</span><i>→</i><span>3 Evaluación</span><i>→</i><span>4 Explicabilidad</span><i>→</i><span>7 Optuna</span><i>→</i><span>3b Balance hídrico y MPC</span><i>→</i><span>6 Inferencia</span><i>→</i><span>5 Reportes</span></div>
 
   <div class="grid">
     <a class="tile" href="/data"><span class="ph">Fase 1</span><span class="ti">🗂️</span><b>Datos</b><p>Carga CSV/Parquet o genera una serie; limpieza, calidad, correlaciones y metadatos por estación.</p><span class="go">Abrir →</span></a>
     <a class="tile" href="/train"><span class="ph">Fase 2</span><span class="ti">🧠</span><b>Entrenamiento</b><p>Random Forest, XGBoost, LSTM y LSTM-Attention con validación anidada y límite de RAM.</p><span class="go">Abrir →</span></a>
-    <a class="tile" href="/eval"><span class="ph">Fase 3</span><span class="ti">📊</span><b>Evaluación</b><p>Partición de prueba, persistencia, intervalos, Diebold-Mariano, Friedman y Wilcoxon.</p><span class="go">Abrir →</span></a>
+    <a class="tile" href="/eval"><span class="ph">Fase 3</span><span class="ti">📊</span><b>Evaluación</b><p>Persistencia, intervalos, Diebold-Mariano, Friedman y Wilcoxon.</p><span class="go">Abrir →</span></a>
     <a class="tile" href="/explain"><span class="ph">Fase 4</span><span class="ti">🔍</span><b>Explicabilidad</b><p>Importancia por permutación, fidelidad, atención y casos locales.</p><span class="go">Abrir →</span></a>
     <a class="tile" href="/tune"><span class="ph">Fase 7</span><span class="ti">🎛️</span><b>Optuna</b><p>Búsqueda de hiperparámetros solo en los pliegues internos, con poda.</p><span class="go">Abrir →</span></a>
-    <a class="tile" href="/sim"><span class="ph">Fase 3b</span><span class="ti">🌱</span><b>Simulador FAO-56 · MPC</b><p>Calendario, umbral, ETc 100 %, MPC e híbridos con IA; riego ajustado y rendimiento.</p><span class="go">Abrir →</span></a>
+    <a class="tile" href="/sim"><span class="ph">Fase 3b</span><span class="ti">🌱</span><b>Balance hídrico FAO-56 · MPC</b><p>Calendario, umbral, ETc 100 %, MPC e híbridos con IA; riego ajustado y rendimiento.</p><span class="go">Abrir →</span></a>
     <a class="tile" href="/infer"><span class="ph">Fase 6</span><span class="ti">⚡</span><b>Inferencia</b><p>Predicción individual con intervalo, aviso de datos atípicos y explicación local.</p><span class="go">Abrir →</span></a>
     <a class="tile" href="/report"><span class="ph">Fase 5</span><span class="ti">📄</span><b>Reportes</b><p>Informe Word, PDF y Excel con figuras a 600 DPI y procedencia de cada cifra.</p><span class="go">Abrir →</span></a>
   </div>
 
-  <div class="meaning" style="margin-top:1.3rem"><b>Cómo leer los resultados.</b> Los ahorros del simulador son <b>simulados</b>: dependen del modelo y de los supuestos declarados, y nunca equivalen a un ahorro medido en campo.</div>
 {% endblock %}

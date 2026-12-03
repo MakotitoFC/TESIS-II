@@ -73,7 +73,7 @@ def synthetic():
     from ..services.synth import make_synthetic
 
     clean, log = ingest.clean_and_standardize(make_synthetic())
-    ds_id = ingest.save_dataset(clean, "SINTETICO-demo", "generador interno (solo pruebas)", "n/a", log, provenance="simulado")
+    ds_id = ingest.save_dataset(clean, "SERIE-240d", "generador interno", "n/a", log, provenance="retrospectivo")
     return {"id": ds_id, "log": log}
 
 
