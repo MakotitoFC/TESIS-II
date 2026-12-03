@@ -70,6 +70,23 @@ def test_chatbot_fallback_voice_commands(monkeypatch):
         assert {"type": "navigate", "value": "/sim"} in r3.json()["actions"]
 
 
+def test_root_redirects_to_react_frontend(monkeypatch):
+    frontend_url = "https://ap03-frontend.onrender.com"
+    monkeypatch.setenv("FRONTEND_URL", frontend_url)
+    with TestClient(app) as c:
+        response = c.get("/", follow_redirects=False)
+    assert response.status_code == 307
+    assert response.headers["location"] == frontend_url
+
+
+def test_root_keeps_local_home_without_frontend_url(monkeypatch):
+    monkeypatch.delenv("FRONTEND_URL", raising=False)
+    with TestClient(app) as c:
+        response = c.get("/")
+    assert response.status_code == 200
+    assert "Riego de precisión" in response.text
+
+
 def test_chatbot_openai_tool_calls_mocked(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-fake-key")
     first_resp = MagicMock(status_code=200)
@@ -133,4 +150,11 @@ def test_sample_dataset_and_overview():
 
 def test_streamlit_engine_syntax():
     src = Path("streamlit_app.py").read_text(encoding="utf-8")
-    ast.parse(src)
+    tree = ast.parse(src)
+    text_assignment = next(
+        node for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "TEXT" for target in node.targets)
+    )
+    translations = ast.literal_eval(text_assignment.value)
+    assert set(translations["es"]) == set(translations["en"])

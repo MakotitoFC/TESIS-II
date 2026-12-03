@@ -7,7 +7,7 @@ from pathlib import Path
 import psutil
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -123,8 +123,11 @@ def ui_health(request: Request):
     return templates.TemplateResponse(request, "_health.html", {"h": health_data()})
 
 
-@app.get("/", response_class=HTMLResponse)
+@app.get("/")
 def index(request: Request):
+    frontend_url = os.environ.get("FRONTEND_URL", "").strip()
+    if frontend_url:
+        return RedirectResponse(frontend_url)
     return templates.TemplateResponse(request, "index.html", {"cfg": get_config()})
 
 

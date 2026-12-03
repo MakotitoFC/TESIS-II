@@ -40,7 +40,7 @@ TEXT = {
         "subtitle": "Balance hídrico FAO-56 · MPC con Algoritmo Genético · Pronóstico ML · Bitácora PostgreSQL/SQLite",
         "warn": "Regla de provenance: los datos sintéticos o simulados llevan provenance='simulado' y no representan ahorro medido en campo.",
         "theme_label": "Modo oscuro",
-        "lang_label": "Idioma / Language",
+        "lang_label": "Idioma",
         "db_label": "Base de datos",
         "chat_title": "Chatbot IA (Voz y Texto)",
         "chat_hint": "Ej: 'Modo oscuro', 'Cambia a Inglés', 'Ir a simulación'",
@@ -49,6 +49,45 @@ TEXT = {
         "load_sample": "Cargar dataset de muestra (GitHub)",
         "gen_synth": "Generar datos sintéticos (240 d)",
         "upload_lbl": "O subir CSV / Parquet propio",
+        "dataset_active": "Dataset activo: **{name}** · {rows:,} filas",
+        "station_label": "Estación",
+        "cleaning_stats": "Bitácora de limpieza y estadística",
+        "crop_label": "Cultivo",
+        "crop_options": {"tomate": "Tomate", "maiz": "Maíz", "papa": "Papa", "pimiento": "Pimiento"},
+        "climate_label": "Escenario climático",
+        "climate_options": {
+            "normal": "Normal", "seco": "Seco", "humedo": "Húmedo",
+            "ola_calor": "Ola de calor", "mas2c": "+2 °C", "arido": "Árido",
+        },
+        "quota_label": "Factor de cuota hídrica",
+        "mpc_mode_label": "Modo MPC",
+        "mpc_mode_options": {"fast": "Rápido", "light": "Ligero"},
+        "sand_label": "Arena (%)",
+        "clay_label": "Arcilla (%)",
+        "om_label": "Materia orgánica (%)",
+        "latitude_label": "Latitud",
+        "simulation_done": "Simulación completada en {elapsed} s (CC={cc:.3f}, MAD={mad:.3f}, PMP={pmp:.3f})",
+        "strategy_names": {
+            "calendario": "Calendario", "umbral": "Umbral", "etc100": "ETc 100 %", "mpc": "MPC",
+        },
+        "simulation_columns": {
+            "strategy": "Estrategia",
+            "irrigation_mm": "Riego total (mm)",
+            "adj_irrigation_mm": "Riego ajustado (mm)",
+            "percolation_mm": "Percolación (mm)",
+            "eta_mm": "ETa (mm)",
+            "rel_yield": "Rendimiento relativo",
+            "severe_stress_h": "Estrés severo (h)",
+            "provenance": "Procedencia",
+        },
+        "cumulative_irrigation": "Riego acumulado (mm)",
+        "root_moisture": "Humedad radicular θ (primeras 168 h)",
+        "rmse": "RMSE (24 h)",
+        "mae": "MAE (24 h)",
+        "r2": "R²",
+        "actual": "Observado",
+        "forecast": "Pronóstico RF",
+        "audit_columns": ["ID", "Fecha / hora", "Actor", "Acción", "Módulo", "Estado", "Resumen"],
         "run_sim": "Ejecutar simulación FAO-56 y MPC",
         "run_ml": "Entrenar y evaluar pronóstico 24 h",
         "refresh_audit": "Actualizar bitácora",
@@ -59,7 +98,7 @@ TEXT = {
         "subtitle": "FAO-56 Water Balance · Genetic Algorithm MPC · ML Forecasting · PostgreSQL/SQLite Audit Log",
         "warn": "Provenance rule: synthetic or simulated outputs carry provenance='simulado' and do not represent measured field savings.",
         "theme_label": "Dark mode",
-        "lang_label": "Idioma / Language",
+        "lang_label": "Language",
         "db_label": "Database",
         "chat_title": "AI Chatbot (Voice & Text)",
         "chat_hint": "e.g. 'Dark mode', 'Switch to Spanish', 'Go to simulation'",
@@ -68,6 +107,45 @@ TEXT = {
         "load_sample": "Load bundled sample dataset (GitHub)",
         "gen_synth": "Generate synthetic data (240 d)",
         "upload_lbl": "Or upload your own CSV / Parquet",
+        "dataset_active": "Active dataset: **{name}** · {rows:,} rows",
+        "station_label": "Station",
+        "cleaning_stats": "Cleaning log and statistics",
+        "crop_label": "Crop",
+        "crop_options": {"tomate": "Tomato", "maiz": "Corn", "papa": "Potato", "pimiento": "Pepper"},
+        "climate_label": "Climate scenario",
+        "climate_options": {
+            "normal": "Normal", "seco": "Dry", "humedo": "Humid",
+            "ola_calor": "Heat wave", "mas2c": "+2 °C", "arido": "Arid",
+        },
+        "quota_label": "Water quota factor",
+        "mpc_mode_label": "MPC mode",
+        "mpc_mode_options": {"fast": "Fast", "light": "Light"},
+        "sand_label": "Sand (%)",
+        "clay_label": "Clay (%)",
+        "om_label": "Organic matter (%)",
+        "latitude_label": "Latitude",
+        "simulation_done": "Simulation completed in {elapsed} s (FC={cc:.3f}, MAD={mad:.3f}, PWP={pmp:.3f})",
+        "strategy_names": {
+            "calendario": "Calendar", "umbral": "Threshold", "etc100": "ETc 100%", "mpc": "MPC",
+        },
+        "simulation_columns": {
+            "strategy": "Strategy",
+            "irrigation_mm": "Total irrigation (mm)",
+            "adj_irrigation_mm": "Adjusted irrigation (mm)",
+            "percolation_mm": "Percolation (mm)",
+            "eta_mm": "Actual ET (mm)",
+            "rel_yield": "Relative yield",
+            "severe_stress_h": "Severe stress (h)",
+            "provenance": "Provenance",
+        },
+        "cumulative_irrigation": "Cumulative irrigation (mm)",
+        "root_moisture": "Root-zone moisture θ (first 168 h)",
+        "rmse": "RMSE (24 h)",
+        "mae": "MAE (24 h)",
+        "r2": "R²",
+        "actual": "Observed",
+        "forecast": "RF forecast",
+        "audit_columns": ["ID", "Timestamp", "Actor", "Action", "Module", "Status", "Summary"],
         "run_sim": "Run FAO-56 & MPC simulation",
         "run_ml": "Train & evaluate 24h forecast",
         "refresh_audit": "Refresh audit log",
@@ -88,27 +166,92 @@ if "st_df" not in st.session_state:
 
 def _apply_theme_css(mode: str) -> None:
     if mode == "dark":
-        st.markdown(
-            """
-            <style>
-            .stApp { background-color: #0b1310; color: #e7f2ec; }
-            section[data-testid="stSidebar"] { background-color: #121e19; color: #e7f2ec; }
-            .stTabs [data-baseweb="tab"] { color: #98b0a3; }
-            .stTabs [aria-selected="true"] { color: #2dd4bf !important; }
-            </style>
-            """,
-            unsafe_allow_html=True,
-        )
+        palette = {
+            "bg": "#151a17",
+            "surface": "#1d2420",
+            "muted_surface": "#232b26",
+            "border": "#343e37",
+            "text": "#e7eae6",
+            "muted": "#a4aea6",
+            "primary": "#91aa98",
+            "primary_text": "#17211b",
+        }
     else:
-        st.markdown(
-            """
-            <style>
-            .stApp { background-color: #f4f7f5; color: #14221b; }
-            section[data-testid="stSidebar"] { background-color: #ffffff; color: #14221b; }
-            </style>
-            """,
-            unsafe_allow_html=True,
-        )
+        palette = {
+            "bg": "#f5f6f4",
+            "surface": "#ffffff",
+            "muted_surface": "#f0f2ef",
+            "border": "#dce2dc",
+            "text": "#202a25",
+            "muted": "#65736b",
+            "primary": "#496b5a",
+            "primary_text": "#ffffff",
+        }
+
+    css = """
+    <style>
+    [data-testid="stAppViewContainer"] { background: __BG__; color: __TEXT__; }
+    [data-testid="stHeader"] { background: transparent; }
+    section[data-testid="stSidebar"] {
+      background: __SURFACE__;
+      border-right: 1px solid __BORDER__;
+      color: __TEXT__;
+    }
+    .block-container { max-width: 1440px; padding-top: 2rem; padding-bottom: 3rem; }
+    h1, h2, h3 { color: __TEXT__; letter-spacing: -0.025em; }
+    p, label, .stCaption { color: __MUTED__; }
+    div[data-testid="stMetric"] {
+      background: __SURFACE__;
+      border: 1px solid __BORDER__;
+      border-radius: 12px;
+      padding: 1rem 1.1rem;
+    }
+    div[data-testid="stMetricLabel"] { color: __MUTED__; }
+    div[data-testid="stMetricValue"] { color: __PRIMARY__; }
+    .stTabs [data-baseweb="tab-list"] { gap: .35rem; border-bottom: 1px solid __BORDER__; }
+    .stTabs button[data-baseweb="tab"] {
+      color: __MUTED__;
+      border-radius: 8px 8px 0 0;
+      padding: .65rem .9rem;
+    }
+    .stTabs button[aria-selected="true"] {
+      color: __PRIMARY__ !important;
+      border-bottom-color: __PRIMARY__ !important;
+    }
+    div[data-baseweb="select"] > div, input, textarea {
+      background: __SURFACE__ !important;
+      border-color: __BORDER__ !important;
+      border-radius: 8px !important;
+      color: __TEXT__ !important;
+    }
+    .stButton button, [data-testid="stDownloadButton"] button {
+      background: __PRIMARY__;
+      border: 1px solid __PRIMARY__;
+      border-radius: 8px;
+      color: __PRIMARY_TEXT__;
+      font-weight: 600;
+      transition: filter .15s ease, box-shadow .15s ease;
+    }
+    .stButton button:hover, [data-testid="stDownloadButton"] button:hover {
+      filter: brightness(.94);
+      box-shadow: 0 3px 10px rgba(32, 42, 37, .1);
+    }
+    [data-testid="stFileUploaderDropzone"] {
+      background: __MUTED_SURFACE__;
+      border: 1px dashed __BORDER__;
+      border-radius: 10px;
+    }
+    [data-testid="stAlert"] { border-radius: 10px; }
+    [data-testid="stDataFrame"], [data-testid="stTable"] {
+      border: 1px solid __BORDER__;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    </style>
+    """
+    for token, value in palette.items():
+        css = css.replace(f"__{token.upper()}__", value)
+    st.markdown(css, unsafe_allow_html=True)
 
 
 def _process_chat_command(prompt: str) -> str:
@@ -175,10 +318,11 @@ def _process_chat_command(prompt: str) -> str:
 # --- Sidebar ---
 with st.sidebar:
     lang_choice = st.radio(
-        "Idioma / Language",
+        TEXT[st.session_state.st_lang]["lang_label"],
         options=["es", "en"],
         index=0 if st.session_state.st_lang == "es" else 1,
         horizontal=True,
+        format_func=lambda value: "Español" if value == "es" else "English",
     )
     if lang_choice != st.session_state.st_lang:
         st.session_state.st_lang = lang_choice
@@ -279,12 +423,12 @@ with tab1:
 
     if st.session_state.st_df is not None:
         df_cur = st.session_state.st_df
-        st.success(f"Dataset activo: **{st.session_state.st_ds_name}** · {len(df_cur):,} filas")
+        st.success(t["dataset_active"].format(name=st.session_state.st_ds_name, rows=len(df_cur)))
         st.dataframe(df_cur.head(50), use_container_width=True)
-        station_sel = st.selectbox("Estación / Station", sorted(df_cur["station"].unique()))
+        station_sel = st.selectbox(t["station_label"], sorted(df_cur["station"].unique()))
         sub = df_cur[df_cur["station"] == station_sel].sort_values("timestamp").set_index("timestamp")
         st.line_chart(sub[["sm_10", "sm_30", "sm_60"]].iloc[:500])
-        with st.expander("Bitácora de limpieza & estadística / Cleaning log & stats"):
+        with st.expander(t["cleaning_stats"]):
             st.json(st.session_state.get("st_clean_log", {}))
             st.json(stats.describe(df_cur))
 
@@ -298,16 +442,26 @@ with tab2:
             st.session_state.st_ds_name = "AP03-Sample-GitHub"
 
     col_a, col_b, col_c, col_d = st.columns(4)
-    crop_sel = col_a.selectbox("Cultivo / Crop", list(crops.CROPS.keys()))
-    clim_sel = col_b.selectbox("Clima / Climate", ["normal", "seco", "humedo", "ola_calor", "mas2c", "arido"])
-    quota_factor = col_c.slider("Cuota hídrica / Quota factor", 0.4, 1.2, 0.8, 0.1)
-    mpc_mode = col_d.selectbox("Modo MPC", ["fast", "light"])
+    crop_sel = col_a.selectbox(
+        t["crop_label"], list(crops.CROPS.keys()),
+        format_func=lambda value: t["crop_options"].get(value, value),
+    )
+    climate_values = ["normal", "seco", "humedo", "ola_calor", "mas2c", "arido"]
+    clim_sel = col_b.selectbox(
+        t["climate_label"], climate_values,
+        format_func=lambda value: t["climate_options"].get(value, value),
+    )
+    quota_factor = col_c.slider(t["quota_label"], 0.4, 1.2, 0.8, 0.1)
+    mpc_mode = col_d.selectbox(
+        t["mpc_mode_label"], ["fast", "light"],
+        format_func=lambda value: t["mpc_mode_options"].get(value, value),
+    )
 
     col_s1, col_s2, col_s3, col_s4 = st.columns(4)
-    sand = col_s1.number_input("Arena % / Sand %", 0.0, 95.0, 40.0)
-    clay = col_s2.number_input("Arcilla % / Clay %", 0.0, 95.0, 20.0)
-    om = col_s3.number_input("MO % / OM %", 0.0, 12.0, 1.5)
-    lat = col_s4.number_input("Latitud", -60.0, 60.0, -14.1)
+    sand = col_s1.number_input(t["sand_label"], 0.0, 95.0, 40.0)
+    clay = col_s2.number_input(t["clay_label"], 0.0, 95.0, 20.0)
+    om = col_s3.number_input(t["om_label"], 0.0, 12.0, 1.5)
+    lat = col_s4.number_input(t["latitude_label"], -60.0, 60.0, -14.1)
 
     if st.button(t["run_sim"], type="primary") and st.session_state.st_df is not None:
         t0 = time.time()
@@ -352,12 +506,19 @@ with tab2:
 
         elapsed = round(time.time() - t0, 2)
         log_audit("STREAMLIT_SIM_RUN", "streamlit", f"FAO-56 + MPC ({crop_sel}, {clim_sel}, q={quota_factor}) en {elapsed}s")
-        st.success(f"Simulación completada en {elapsed} s (CC={sr['theta_fc']:.3f}, MAD={par['mad']:.3f}, PMP={sr['theta_pmp']:.3f})")
-        st.dataframe(pd.DataFrame(rows_kpi), use_container_width=True)
+        st.success(t["simulation_done"].format(
+            elapsed=elapsed,
+            cc=sr["theta_fc"],
+            mad=par["mad"],
+            pmp=sr["theta_pmp"],
+        ))
+        results_df = pd.DataFrame(rows_kpi)
+        results_df["strategy"] = results_df["strategy"].map(t["strategy_names"])
+        st.dataframe(results_df.rename(columns=t["simulation_columns"]), use_container_width=True)
         c_ch1, c_ch2 = st.columns(2)
-        c_ch1.subheader("Riego acumulado (mm)")
+        c_ch1.subheader(t["cumulative_irrigation"])
         c_ch1.line_chart(cum_df)
-        c_ch2.subheader("Humedad radicular θ primeras 168 h")
+        c_ch2.subheader(t["root_moisture"])
         c_ch2.line_chart(theta_df)
 
 # --- Tab 3: ML Forecast Engine ---
@@ -384,10 +545,10 @@ with tab3:
         r2 = float(r2_score(y_te, pred))
         log_audit("STREAMLIT_ML_TRAIN", "streamlit", f"RF 24h RMSE={rmse:.4f}, R2={r2:.3f}")
         m1, m2, m3 = st.columns(3)
-        m1.metric("RMSE (24h)", f"{rmse:.4f} m³/m³")
-        m2.metric("MAE (24h)", f"{mae:.4f} m³/m³")
-        m3.metric("R²", f"{r2:.3f}")
-        comp = pd.DataFrame({"actual": y_te[:200], "pred_rf": pred[:200]})
+        m1.metric(t["rmse"], f"{rmse:.4f} m³/m³")
+        m2.metric(t["mae"], f"{mae:.4f} m³/m³")
+        m3.metric(t["r2"], f"{r2:.3f}")
+        comp = pd.DataFrame({t["actual"]: y_te[:200], t["forecast"]: pred[:200]})
         st.line_chart(comp)
 
 # --- Tab 4: Audit Log ---
@@ -399,6 +560,6 @@ with tab4:
         "SELECT id, timestamp, actor, action, module, status, summary FROM audit_logs ORDER BY id DESC LIMIT 200"
     ).fetchall()
     con.close()
-    audit_df = pd.DataFrame(audit_rows, columns=["id", "timestamp", "actor", "action", "module", "status", "summary"])
+    audit_df = pd.DataFrame(audit_rows, columns=t["audit_columns"])
     st.dataframe(audit_df, use_container_width=True)
     st.download_button(t["download_csv"], data=audit_df.to_csv(index=False).encode("utf-8"), file_name="audit_log.csv", mime="text/csv")
