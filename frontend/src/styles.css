@@ -1,43 +1,43 @@
 :root,
 [data-theme='light'] {
-  --bg: #f4f7f5;
+  --bg: #f5f6f4;
   --bg-elevated: #ffffff;
-  --bg-muted: #eaf0ec;
-  --border: #d4e0d8;
-  --text: #14221b;
-  --text-muted: #52685c;
-  --primary: #0f766e;
-  --primary-hover: #0d5f59;
-  --primary-soft: #dff4f1;
-  --accent: #0284c7;
-  --warn-bg: #fff7ed;
-  --warn-border: #fb923c;
-  --warn-text: #9a3412;
-  --good-bg: #ecfdf5;
-  --good-text: #065f46;
-  --err-bg: #fef2f2;
-  --err-text: #991b1b;
+  --bg-muted: #f0f2ef;
+  --border: #dce2dc;
+  --text: #202a25;
+  --text-muted: #65736b;
+  --primary: #496b5a;
+  --primary-hover: #3c5a4b;
+  --primary-soft: #edf2ee;
+  --accent: #526b7a;
+  --warn-bg: #f6f2e9;
+  --warn-border: #b9a06c;
+  --warn-text: #80643d;
+  --good-bg: #edf3ee;
+  --good-text: #42644e;
+  --err-bg: #f5eeed;
+  --err-text: #885a54;
   --shadow: 0 4px 18px rgba(15, 40, 30, 0.07);
 }
 
 [data-theme='dark'] {
-  --bg: #0b1310;
-  --bg-elevated: #121e19;
-  --bg-muted: #1a2a23;
-  --border: #263c32;
-  --text: #e7f2ec;
-  --text-muted: #98b0a3;
-  --primary: #2dd4bf;
-  --primary-hover: #14b8a6;
-  --primary-soft: rgba(45, 212, 191, 0.14);
-  --accent: #38bdf8;
-  --warn-bg: rgba(251, 146, 60, 0.14);
-  --warn-border: #f97316;
-  --warn-text: #fdba74;
-  --good-bg: rgba(16, 185, 129, 0.14);
-  --good-text: #6ee7b7;
-  --err-bg: rgba(239, 68, 68, 0.14);
-  --err-text: #fca5a5;
+  --bg: #151a17;
+  --bg-elevated: #1d2420;
+  --bg-muted: #232b26;
+  --border: #343e37;
+  --text: #e7eae6;
+  --text-muted: #a4aea6;
+  --primary: #91aa98;
+  --primary-hover: #a8bcae;
+  --primary-soft: rgba(145, 170, 152, 0.14);
+  --accent: #9aafbb;
+  --warn-bg: rgba(185, 160, 108, 0.14);
+  --warn-border: #8c7953;
+  --warn-text: #c5b18a;
+  --good-bg: rgba(100, 139, 114, 0.16);
+  --good-text: #a6c0ad;
+  --err-bg: rgba(173, 100, 93, 0.14);
+  --err-text: #d29a91;
   --shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 
@@ -231,12 +231,29 @@ p { margin: 0.35rem 0; line-height: 1.45; }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
 
 input, select, textarea {
-  background: var(--bg);
+  background: var(--bg-elevated);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 7px;
-  padding: 0.42rem 0.6rem;
+  border-radius: 8px;
+  padding: 0.55rem 0.7rem;
   font-size: 0.86rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+select:not([multiple]) {
+  appearance: none;
+  min-height: 2.55rem;
+  padding-right: 2.3rem;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-muted) 50%), linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
+  background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+input:hover, select:hover, textarea:hover { border-color: var(--primary); }
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent);
 }
 
 .warn-banner {
